@@ -3,24 +3,27 @@ import io
 import json
 import os
 import random
+import time
 from collections import defaultdict
 from datetime import datetime
 import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(
-    page_title="MPPGCL AE | GATE PYQ Mastery Quiz",
+    page_title="MPPGCL AE & GMAT | Mastery Quiz",
     page_icon="⚡",
     layout="centered",
 )
 
 HISTORY_FILE = "quiz_history.json"
+GMAT_PACE_SECONDS = 120
 
 BRANCH_OPTIONS = {
     "EE (Electrical)": "Electrical",
     "ME (Mechanical)": "Mechanical",
 }
 
-# GATE Previous-Year Reference Question Bank
+# Question Bank
 # Levels: 1 = Easy, 2 = Medium, 3 = Hard
 QUESTION_BANK = {
     "Electrical": [
@@ -254,6 +257,63 @@ QUESTION_BANK = {
             "explanation": "At 3:00, the minute hand is at 12 and the hour hand is at 3, separated by 3/12 of 360° = 90°."
         },
     ],
+    "GMAT Prep": [
+        {
+            "id": "GMAT1",
+            "ref": "GMAT – Quantitative (Rates & Work)",
+            "level": 1,
+            "question": "Machine A completes a batch of transformers in 6 hours, and Machine B completes the same batch in 3 hours. Working together at constant rates, how many hours do they need?",
+            "options": ["1.5 hours", "2 hours", "2.5 hours", "4.5 hours"],
+            "answer": "2 hours",
+            "explanation": "Combined rate = 1/6 + 1/3 = 1/2 batch/hour, so total time = 1 / (1/2) = 2 hours."
+        },
+        {
+            "id": "GMAT2",
+            "ref": "GMAT – Critical Reasoning (Weaken)",
+            "level": 2,
+            "question": "A utility plans to replace all manual meter readers with smart AMR units to cut billing errors by 40%. Which finding most weakens this plan?",
+            "options": [
+                "Smart units cost more upfront than paper billing books",
+                "Most billing errors originate from outdated tariff tables in the central ERP rather than field reads",
+                "Field technicians can be reassigned to substation audits",
+                "Customer complaints about delayed bills have declined in urban zones"
+            ],
+            "answer": "Most billing errors originate from outdated tariff tables in the central ERP rather than field reads",
+            "explanation": "If the root cause of errors sits in central ERP tariff configuration rather than field reads, replacing meter readers will not eliminate those errors."
+        },
+        {
+            "id": "GMAT3",
+            "ref": "GMAT – Data Sufficiency (Number Properties)",
+            "level": 2,
+            "question": "Is integer n divisible by 6? (1) n is divisible by 3. (2) n is even. Which statement(s) are sufficient?",
+            "options": [
+                "Statement (1) alone is sufficient, but (2) is not",
+                "Statement (2) alone is sufficient, but (1) is not",
+                "Both statements together are sufficient, neither alone is",
+                "Each statement alone is sufficient"
+            ],
+            "answer": "Both statements together are sufficient, neither alone is",
+            "explanation": "Divisibility by 6 requires both 2 and 3. (1) alone allows n = 9 (no); (2) alone allows n = 4 (no). Together, n is a multiple of lcm(2,3) = 6 (yes)."
+        },
+        {
+            "id": "GMAT4",
+            "ref": "GMAT – Quantitative (Combinatorics)",
+            "level": 3,
+            "question": "A project committee of 3 engineers is selected from 4 electrical and 3 mechanical engineers. How many committees contain at least 1 mechanical engineer?",
+            "options": ["28", "31", "34", "35"],
+            "answer": "31",
+            "explanation": "Total committees = C(7,3) = 35. All-electrical committees = C(4,3) = 4. Complement = 35 - 4 = 31."
+        },
+        {
+            "id": "GMAT5",
+            "ref": "GMAT – Data Insights (Weighted Average)",
+            "level": 3,
+            "question": "Two feeders have average load factors of 60% and 80%. If the combined average load factor is 72%, what is the ratio of Feeder 1's weight to Feeder 2's weight?",
+            "options": ["2 : 3", "3 : 2", "1 : 2", "3 : 5"],
+            "answer": "2 : 3",
+            "explanation": "By alligation: w1 : w2 = (80 - 72) : (72 - 60) = 8 : 12 = 2 : 3."
+        },
+    ],
 }
 
 LEVEL_LABELS = {1: "Easy", 2: "Medium", 3: "Hard"}
@@ -297,6 +357,8 @@ def build_history_csv(records: list[dict]) -> str:
         "correct_answer",
         "is_correct",
         "retry_num",
+        "time_taken_sec",
+        "over_pace",
         "explanation",
     ]
     writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
@@ -345,7 +407,6 @@ def build_minimal_pdf_bytes(lines: list[str]) -> bytes:
     pages = [lines[i : i + lines_per_page] for i in range(0, max(len(lines), 1), lines_per_page)]
 
     objects: list[bytes] = []
-    # 1: Catalog, 2: Pages, 3: Font
     objects.append(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
     page_obj_nums = []
     content_objs: list[tuple[int, bytes]] = []
@@ -417,6 +478,9 @@ def build_history_pdf_summary(
     correct = sum(1 for r in records if r.get("is_correct"))
     accuracy = (correct / total * 100.0) if total else 0.0
 
+    timed = [r.get("time_taken_sec") for r in records if isinstance(r.get("time_taken_sec"), (int, float))]
+    avg_sec = (sum(timed) / len(timed)) if timed else None
+
     by_topic: dict[str, list[bool]] = defaultdict(list)
     by_level: dict[int, list[bool]] = defaultdict(list)
     wrong_by_q: dict[str, dict] = {}
@@ -436,12 +500,13 @@ def build_history_pdf_summary(
             entry["misses"] += 1
 
     lines: list[str] = []
-    lines.extend(_wrap_lines("MPPGCL AE - GATE PYQ QUIZ PROGRESS & ANALYSIS REPORT"))
+    lines.extend(_wrap_lines("MPPGCL AE & GMAT - QUIZ PROGRESS & ANALYSIS REPORT"))
     lines.extend(_wrap_lines(f"Candidate: {user_name} | Registered Branch: {branch_label}"))
     lines.extend(_wrap_lines(f"Current Section: {active_section} | Filter: {filter_mode}"))
     lines.extend(_wrap_lines(f"Generated On: {datetime.now().strftime('%d-%b-%Y %H:%M:%S')}"))
     lines.append("-" * 88)
-    lines.extend(_wrap_lines(f"Overall Attempts: {total} | Correct: {correct} | Accuracy: {accuracy:.1f}%"))
+    pace_part = f" | Avg Pace: {avg_sec:.1f}s" if avg_sec is not None else ""
+    lines.extend(_wrap_lines(f"Overall Attempts: {total} | Correct: {correct} | Accuracy: {accuracy:.1f}%{pace_part}"))
     lines.append("")
 
     lines.extend(_wrap_lines("1. Topic / Reference Accuracy Analysis"))
@@ -471,9 +536,11 @@ def build_history_pdf_summary(
     lines.extend(_wrap_lines("4. Recent Attempt Log (Latest 20)"))
     for idx, item in enumerate(list(reversed(records))[:20], start=1):
         status = "CORRECT" if item.get("is_correct") else "INCORRECT"
+        t_val = item.get("time_taken_sec")
+        t_str = f" | Time: {t_val:.1f}s" if isinstance(t_val, (int, float)) else ""
         lines.extend(
             _wrap_lines(
-                f"{idx}. [{item.get('timestamp')}] {status} | {item.get('ref')} | "
+                f"{idx}. [{item.get('timestamp')}] {status}{t_str} | {item.get('ref')} | "
                 f"Q: {item.get('question')} | Yours: {item.get('selected')} | Ans: {item.get('correct_answer')}"
             )
         )
@@ -495,6 +562,52 @@ def build_history_pdf_summary(
         return build_minimal_pdf_bytes(lines)
 
 
+def render_gmat_countdown(duration_sec: int, timer_key: str) -> None:
+    """Renders a client-side countdown timer so Streamlit does not rerun every second."""
+    html = f"""
+    <div id="gmat-timer-{timer_key}" style="
+        display:flex;align-items:center;justify-content:space-between;
+        padding:10px 14px;border-radius:8px;border:1px solid #d0d7de;
+        background:#f6f8fa;font-family:sans-serif;margin:6px 0 12px 0;">
+        <span style="font-size:14px;color:#24292f;"><strong>GMAT Pacing Target:</strong> 2:00 per question</span>
+        <span id="clock-{timer_key}" style="font-size:18px;font-weight:700;color:#0969da;">02:00</span>
+    </div>
+    <script>
+      (function() {{
+        const total = {int(duration_sec)};
+        const start = Date.now();
+        const el = document.getElementById("clock-{timer_key}");
+        const box = document.getElementById("gmat-timer-{timer_key}");
+        function tick() {{
+          const elapsed = Math.floor((Date.now() - start) / 1000);
+          const rem = total - elapsed;
+          if (rem >= 0) {{
+            const m = String(Math.floor(rem / 60)).padStart(2, "0");
+            const s = String(rem % 60).padStart(2, "0");
+            el.textContent = m + ":" + s;
+            if (rem <= 20) {{
+              el.style.color = "#cf222e";
+              box.style.borderColor = "#cf222e";
+              box.style.background = "#fff8f8";
+            }}
+          }} else {{
+            const over = Math.abs(rem);
+            const m = String(Math.floor(over / 60)).padStart(2, "0");
+            const s = String(over % 60).padStart(2, "0");
+            el.textContent = "OVER +" + m + ":" + s;
+            el.style.color = "#cf222e";
+            box.style.borderColor = "#cf222e";
+            box.style.background = "#fff8f8";
+          }}
+        }}
+        tick();
+        setInterval(tick, 1000);
+      }})();
+    </script>
+    """
+    components.html(html, height=62)
+
+
 def record_user_attempt(
     user_key: str,
     display_name: str,
@@ -503,6 +616,8 @@ def record_user_attempt(
     selected: str,
     is_correct: bool,
     retry_num: int,
+    time_taken_sec: float | None = None,
+    over_pace: bool | None = None,
 ) -> None:
     store = load_all_history()
     profile = store.setdefault(
@@ -513,21 +628,24 @@ def record_user_attempt(
             "history": [],
         },
     )
-    profile["history"].append(
-        {
-            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "branch": branch,
-            "id": q["id"],
-            "ref": q["ref"],
-            "level": q["level"],
-            "question": q["question"],
-            "selected": selected,
-            "correct_answer": q["answer"],
-            "is_correct": is_correct,
-            "retry_num": retry_num,
-            "explanation": q["explanation"],
-        }
-    )
+    entry = {
+        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "branch": branch,
+        "id": q["id"],
+        "ref": q["ref"],
+        "level": q["level"],
+        "question": q["question"],
+        "selected": selected,
+        "correct_answer": q["answer"],
+        "is_correct": is_correct,
+        "retry_num": retry_num,
+        "explanation": q["explanation"],
+    }
+    if time_taken_sec is not None:
+        entry["time_taken_sec"] = round(time_taken_sec, 1)
+    if over_pace is not None:
+        entry["over_pace"] = over_pace
+    profile["history"].append(entry)
     save_all_history(store)
 
 
@@ -558,6 +676,8 @@ def build_new_session(branch: str) -> None:
     st.session_state.submitted = False
     st.session_state.last_correct = False
     st.session_state.last_selected = None
+    st.session_state.last_elapsed = None
+    st.session_state.q_started_at = None
     st.session_state.difficulty = 1
     st.session_state.q_counter = 0
     pick_next_question(exclude_id=None)
@@ -567,6 +687,7 @@ def pick_next_question(exclude_id: str | None = None) -> None:
     if not st.session_state.remaining:
         st.session_state.current_q = None
         st.session_state.current_options = []
+        st.session_state.q_started_at = None
         return
 
     pool = [q for q in st.session_state.remaining if q["id"] != exclude_id]
@@ -593,12 +714,14 @@ def pick_next_question(exclude_id: str | None = None) -> None:
     st.session_state.submitted = False
     st.session_state.last_correct = False
     st.session_state.last_selected = None
+    st.session_state.last_elapsed = None
+    st.session_state.q_started_at = time.monotonic()
     st.session_state.q_counter += 1
 
 
 # Login Screen if not logged in
 if "user_key" not in st.session_state:
-    st.title("🔐 MPPGCL AE Adaptive Quiz — Login")
+    st.title("🔐 MPPGCL AE & GMAT Quiz — Login")
     st.caption("Sign in with your **Name** and **Branch (EE / ME)** to save and review your previous questions.")
 
     with st.form("login_form"):
@@ -621,6 +744,7 @@ if "user_key" not in st.session_state:
             st.session_state.user_key = key
             st.session_state.user_name = name_input.strip()
             st.session_state.login_branch_label = branch_choice
+            st.session_state.gmat_timer_enabled = True
             build_new_session(selected_branch)
             if existing_count > 0:
                 st.toast(f"Welcome back! Loaded {existing_count} previous attempt(s) for {branch_choice}.")
@@ -631,6 +755,9 @@ if "user_key" not in st.session_state:
         "For permanent cloud history, connect Supabase, Google Sheets, or GitHub commits."
     )
     st.stop()
+
+if "gmat_timer_enabled" not in st.session_state:
+    st.session_state.gmat_timer_enabled = True
 
 # Sidebar controls for logged-in user
 st.sidebar.header("Candidate Profile")
@@ -643,7 +770,7 @@ if st.sidebar.button("🚪 Logout / Switch User"):
     st.rerun()
 
 st.sidebar.divider()
-st.sidebar.header("MPPGCL AE Settings")
+st.sidebar.header("Practice Settings")
 section_keys = list(QUESTION_BANK.keys())
 selected_branch = st.sidebar.selectbox(
     "Select Syllabus Section",
@@ -654,14 +781,21 @@ if selected_branch != st.session_state.branch:
     build_new_session(selected_branch)
     st.rerun()
 
+if selected_branch == "GMAT Prep":
+    st.session_state.gmat_timer_enabled = st.sidebar.toggle(
+        "⏱️ 2-Min GMAT Pacing Timer",
+        value=st.session_state.gmat_timer_enabled,
+        help="Shows a 120-second per-question countdown for GMAT Prep.",
+    )
+
 if st.sidebar.button("🔄 New Random Set"):
     build_new_session(selected_branch)
     st.rerun()
 
-st.title("⚡ MPPGCL AE Adaptive Quiz")
+st.title("⚡ MPPGCL AE & GMAT Adaptive Quiz")
 st.caption(
     f"Candidate: **{st.session_state.user_name}** ({st.session_state.login_branch_label}) | "
-    f"Section: **{st.session_state.branch}** | Referenced from **GATE Previous Year Patterns**"
+    f"Section: **{st.session_state.branch}** | GATE PYQ + GMAT Prep"
 )
 
 tab_quiz, tab_review = st.tabs(["📝 Adaptive Quiz", "📚 Review Previous Questions"])
@@ -689,6 +823,12 @@ with tab_quiz:
         retry_count = st.session_state.wrong_counts.get(q["id"], 0)
         retry_badge = f" &nbsp;|&nbsp; **Retry #{retry_count} (Options Shuffled)**" if retry_count > 0 else ""
 
+        if st.session_state.branch == "GMAT Prep" and st.session_state.gmat_timer_enabled and not st.session_state.submitted:
+            render_gmat_countdown(
+                GMAT_PACE_SECONDS,
+                f"{st.session_state.q_counter}_{q['id']}",
+            )
+
         st.markdown(
             f"**Reference:** `{q['ref']}` &nbsp;|&nbsp; "
             f"**Question Level:** `{LEVEL_LABELS[q['level']]}` &nbsp;|&nbsp; "
@@ -710,9 +850,15 @@ with tab_quiz:
                     st.warning("Please select an option before submitting.")
                 else:
                     is_correct = choice == q["answer"]
+                    started = st.session_state.get("q_started_at")
+                    elapsed = (time.monotonic() - started) if started is not None else None
+                    is_gmat = st.session_state.branch == "GMAT Prep"
+                    over_pace = (elapsed is not None and elapsed > GMAT_PACE_SECONDS) if is_gmat else None
+
                     st.session_state.submitted = True
                     st.session_state.attempts += 1
                     st.session_state.last_selected = choice
+                    st.session_state.last_elapsed = elapsed
 
                     record_user_attempt(
                         user_key=st.session_state.user_key,
@@ -722,6 +868,8 @@ with tab_quiz:
                         selected=choice,
                         is_correct=is_correct,
                         retry_num=retry_count,
+                        time_taken_sec=elapsed if is_gmat else None,
+                        over_pace=over_pace,
                     )
 
                     if is_correct:
@@ -737,17 +885,28 @@ with tab_quiz:
                         st.session_state.wrong_counts[q["id"]] = retry_count + 1
                     st.rerun()
         else:
+            pace_note = ""
+            if st.session_state.branch == "GMAT Prep" and st.session_state.last_elapsed is not None:
+                sec = st.session_state.last_elapsed
+                pace_note = (
+                    f" *(Took {sec:.1f}s — over 2:00 pace)*"
+                    if sec > GMAT_PACE_SECONDS
+                    else f" *(Took {sec:.1f}s — within 2:00 pace)*"
+                )
+
             if st.session_state.last_correct:
                 st.success(
                     f"✅ Correct! Question mastered. Next target difficulty: "
-                    f"**{LEVEL_LABELS[st.session_state.difficulty]}**."
+                    f"**{LEVEL_LABELS[st.session_state.difficulty]}**.{pace_note}"
                 )
                 st.info(f"**Explanation:** {q['explanation']}")
                 if st.button("Next Question ➡️"):
                     pick_next_question(exclude_id=None)
                     st.rerun()
             else:
-                st.error("❌ Incorrect. This question will be swapped for a new one and return later with shuffled options.")
+                st.error(
+                    f"❌ Incorrect. This question will be swapped for a new one and return later with shuffled options.{pace_note}"
+                )
                 if st.button("Switch to New Question ➡️"):
                     pick_next_question(exclude_id=q["id"])
                     st.rerun()
@@ -809,10 +968,15 @@ with tab_review:
 
         for idx, item in enumerate(reversed(filtered), start=1):
             status = "✅ Correct" if item.get("is_correct") else "❌ Incorrect"
-            header = f"{idx}. [{item.get('branch')}] {status} — {item.get('ref')} ({item.get('timestamp')})"
+            t_val = item.get("time_taken_sec")
+            t_badge = f" | {t_val:.1f}s" if isinstance(t_val, (int, float)) else ""
+            header = f"{idx}. [{item.get('branch')}] {status}{t_badge} — {item.get('ref')} ({item.get('timestamp')})"
             with st.expander(header):
                 st.write(f"**Question:** {item.get('question')}")
                 st.write(f"**Your Answer:** {item.get('selected')}")
                 st.write(f"**Correct Answer:** {item.get('correct_answer')}")
                 st.write(f"**Retry #:** {item.get('retry_num', 0)}")
+                if isinstance(t_val, (int, float)):
+                    pace_status = "Over 2:00 pace" if item.get("over_pace") else "Within 2:00 pace"
+                    st.write(f"**Time Taken:** {t_val:.1f}s ({pace_status})")
                 st.info(f"**Explanation:** {item.get('explanation')}")
