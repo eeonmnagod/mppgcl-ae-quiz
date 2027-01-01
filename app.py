@@ -21,6 +21,7 @@ GMAT_PACE_SECONDS = 120
 BRANCH_OPTIONS = {
     "EE (Electrical)": "Electrical",
     "ME (Mechanical)": "Mechanical",
+    "GMAT Prep": "GMAT Prep",
 }
 
 # Question Bank
@@ -501,7 +502,7 @@ def build_history_pdf_summary(
 
     lines: list[str] = []
     lines.extend(_wrap_lines("MPPGCL AE & GMAT - QUIZ PROGRESS & ANALYSIS REPORT"))
-    lines.extend(_wrap_lines(f"Candidate: {user_name} | Registered Branch: {branch_label}"))
+    lines.extend(_wrap_lines(f"Candidate: {user_name} | Registered Track: {branch_label}"))
     lines.extend(_wrap_lines(f"Current Section: {active_section} | Filter: {filter_mode}"))
     lines.extend(_wrap_lines(f"Generated On: {datetime.now().strftime('%d-%b-%Y %H:%M:%S')}"))
     lines.append("-" * 88)
@@ -722,12 +723,12 @@ def pick_next_question(exclude_id: str | None = None) -> None:
 # Login Screen if not logged in
 if "user_key" not in st.session_state:
     st.title("🔐 MPPGCL AE & GMAT Quiz — Login")
-    st.caption("Sign in with your **Name** and **Branch (EE / ME)** to save and review your previous questions.")
+    st.caption("Sign in with your **Name** and **Track (EE / ME / GMAT)** to save and review your previous questions.")
 
     with st.form("login_form"):
         name_input = st.text_input("Full Name", placeholder="e.g., Pallav Kumar Swarnkar")
         branch_choice = st.radio(
-            "Select Engineering Branch",
+            "Select Track",
             list(BRANCH_OPTIONS.keys()),
             horizontal=True,
         )
@@ -762,7 +763,7 @@ if "gmat_timer_enabled" not in st.session_state:
 # Sidebar controls for logged-in user
 st.sidebar.header("Candidate Profile")
 st.sidebar.write(f"**Name:** {st.session_state.user_name}")
-st.sidebar.write(f"**Branch:** {st.session_state.login_branch_label}")
+st.sidebar.write(f"**Track:** {st.session_state.login_branch_label}")
 
 if st.sidebar.button("🚪 Logout / Switch User"):
     for k in list(st.session_state.keys()):
