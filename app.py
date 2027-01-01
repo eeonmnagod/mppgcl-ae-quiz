@@ -2,320 +2,353 @@ import random
 import streamlit as st
 
 st.set_page_config(
-    page_title="MPPGCL AE Adaptive Practice",
+    page_title="MPPGCL AE | GATE PYQ Mastery Quiz",
     page_icon="⚡",
     layout="centered",
 )
 
-# Question Bank mapped to MPPGCL AE Syllabus (Levels: 1=Easy, 2=Medium, 3=Hard)
+# GATE Previous-Year Reference Question Bank
+# Levels: 1 = Easy, 2 = Medium, 3 = Hard
 QUESTION_BANK = {
-    "Electrical": {
-        1: [
-            {
-                "topic": "Electric Circuits",
-                "question": "Kirchhoff's Current Law (KCL) is a consequence of the conservation of:",
-                "options": ["Energy", "Charge", "Momentum", "Magnetic flux"],
-                "answer": "Charge",
-                "explanation": "KCL states that the algebraic sum of currents entering a node equals the sum leaving it, which directly reflects conservation of electric charge."
-            },
-            {
-                "topic": "Electrical Machines",
-                "question": "A transformer works on the principle of:",
-                "options": ["Self induction", "Mutual induction", "Fleming's left-hand rule", "Lorentz force"],
-                "answer": "Mutual induction",
-                "explanation": "Transformers transfer electrical energy between primary and secondary windings through a changing magnetic flux via Faraday's law of mutual induction."
-            },
-            {
-                "topic": "Measurements",
-                "question": "Which instrument is used to measure very high insulation resistance?",
-                "options": ["Kelvin double bridge", "Megger", "Ammeter", "Wattmeter"],
-                "answer": "Megger",
-                "explanation": "A Megger (megaohmmeter) applies a high DC test voltage to measure insulation resistance in megaohms."
-            },
-        ],
-        2: [
-            {
-                "topic": "Power Systems",
-                "question": "In a 3-phase transmission line, transposition of conductors is primarily done to:",
-                "options": ["Reduce corona loss", "Balance line inductance and capacitance", "Reduce skin effect", "Increase thermal rating"],
-                "answer": "Balance line inductance and capacitance",
-                "explanation": "Transposing conductors at regular intervals equalizes the mutual inductance and capacitance per phase, reducing unbalanced voltage drops and communication interference."
-            },
-            {
-                "topic": "Electrical Machines",
-                "question": "In a 3-phase induction motor running at a slip s, the rotor copper loss is equal to:",
-                "options": ["s × Air-gap power", "(1 - s) × Air-gap power", "s² × Air-gap power", "Air-gap power / s"],
-                "answer": "s × Air-gap power",
-                "explanation": "Power transferred across the air gap (Pg) splits into rotor copper loss (s·Pg) and gross mechanical power developed ((1 - s)·Pg)."
-            },
-            {
-                "topic": "Control Systems",
-                "question": "A system has all its closed-loop poles strictly in the left half of the s-plane. The system is:",
-                "options": ["Unstable", "Marginally stable", "Asymptotically stable", "Conditionally stable"],
-                "answer": "Asymptotically stable",
-                "explanation": "When all poles of a linear time-invariant system lie strictly in the left half of the s-plane (negative real parts), its natural response decays to zero over time."
-            },
-        ],
-        3: [
-            {
-                "topic": "Switchgear & Protection",
-                "question": "For a 3-phase synchronous generator, the most severe fault in terms of fault current magnitude is usually a:",
-                "options": ["Single line-to-ground (SLG) fault", "Line-to-line (LL) fault", "Double line-to-ground (LLG) fault", "Three-phase symmetrical fault"],
-                "answer": "Single line-to-ground (SLG) fault",
-                "explanation": "Because the zero-sequence reactance (X0) of a solidly grounded generator is typically smaller than its positive-sequence reactance (X1), the SLG fault current can exceed the 3-phase fault current."
-            },
-            {
-                "topic": "Power Electronics",
-                "question": "In a single-phase full-wave controlled bridge rectifier feeding a purely inductive continuous-current load, the average output voltage is:",
-                "options": ["(2Vm / π) cos α", "(Vm / π)(1 + cos α)", "(2Vm / π) sin α", "(Vm / 2π) cos α"],
-                "answer": "(2Vm / π) cos α",
-                "explanation": "For continuous conduction in a fully controlled 1-phase bridge rectifier, Vdc = (1/π) ∫[α to π+α] Vm sin(ωt) d(ωt) = (2Vm / π) cos α."
-            },
-            {
-                "topic": "Power Systems",
-                "question": "According to the Equal Area Criterion for transient stability, a system remains stable after a disturbance if:",
-                "options": ["Accelerating area > Decelerating area", "Accelerating area ≤ Maximum available decelerating area", "Kinetic energy = Zero", "Load angle δ > 180°"],
-                "answer": "Accelerating area ≤ Maximum available decelerating area",
-                "explanation": "Stability requires the rotor to shed the excess kinetic energy gained during acceleration before crossing the critical clearing/maximum angle, meaning A1 ≤ A2(max)."
-            },
-        ],
-    },
-    "Mechanical": {
-        1: [
-            {
-                "topic": "Thermodynamics",
-                "question": "The Zeroth Law of Thermodynamics forms the basis for the measurement of:",
-                "options": ["Pressure", "Temperature", "Internal energy", "Entropy"],
-                "answer": "Temperature",
-                "explanation": "The Zeroth Law defines thermal equilibrium and establishes the concept of temperature as a measurable property."
-            },
-            {
-                "topic": "Fluid Mechanics",
-                "question": "Bernoulli's equation is essentially a statement of conservation of:",
-                "options": ["Mass", "Momentum", "Energy", "Angular momentum"],
-                "answer": "Energy",
-                "explanation": "For steady, incompressible, inviscid flow along a streamline, Bernoulli's equation expresses constant total energy (pressure + kinetic + potential head)."
-            },
-            {
-                "topic": "Strength of Materials",
-                "question": "Hooke's law holds good up to the:",
-                "options": ["Yield point", "Elastic limit", "Proportional limit", "Ultimate tensile strength"],
-                "answer": "Proportional limit",
-                "explanation": "Stress is directly proportional to strain only up to the proportional limit, though elastic behavior continues slightly further to the elastic limit."
-            },
-        ],
-        2: [
-            {
-                "topic": "Power Plant Engineering",
-                "question": "In a steam power plant operating on a Rankine cycle, reheating of steam primarily:",
-                "options": ["Increases turbine inlet pressure", "Increases dryness fraction at turbine exhaust", "Eliminates condenser requirement", "Reduces boiler feed pump work"],
-                "answer": "Increases dryness fraction at turbine exhaust",
-                "explanation": "Reheating steam between high-pressure and low-pressure turbines reduces moisture content in the final stages, preventing blade erosion while modestly improving thermal efficiency."
-            },
-            {
-                "topic": "I.C. Engines",
-                "question": "For the same compression ratio and heat rejection, which air-standard cycle has the highest thermal efficiency?",
-                "options": ["Diesel cycle", "Dual cycle", "Otto cycle", "Brayton cycle"],
-                "answer": "Otto cycle",
-                "explanation": "At a fixed compression ratio, the Otto cycle adds all heat at constant volume (higher mean temperature of heat addition), giving it higher efficiency than Dual and Diesel cycles."
-            },
-            {
-                "topic": "Theory of Machines",
-                "question": "The primary function of a flywheel in an internal combustion engine is to:",
-                "options": ["Control the mean speed with load variation", "Reduce cyclic fluctuation of speed within a cycle", "Balance primary reciprocating forces", "Prevent gear tooth interference"],
-                "answer": "Reduce cyclic fluctuation of speed within a cycle",
-                "explanation": "A flywheel stores excess energy during the power stroke and releases it during idle strokes to smooth out intra-cycle speed fluctuations."
-            },
-        ],
-        3: [
-            {
-                "topic": "Heat Transfer",
-                "question": "For a hollow cylinder of outer radius r₂, thermal conductivity k, and convective heat transfer coefficient h, the critical radius of insulation is:",
-                "options": ["h / k", "k / h", "2k / h", "k / 2h"],
-                "answer": "k / h",
-                "explanation": "Differentiating total thermal resistance (conduction + convection) with respect to r₂ and setting it to zero yields rc = k/h for a cylinder (and 2k/h for a sphere)."
-            },
-            {
-                "topic": "Strength of Materials",
-                "question": "According to Euler's buckling theory, the effective length of a column with both ends fixed is:",
-                "options": ["L", "2L", "L / √2", "L / 2"],
-                "answer": "L / 2",
-                "explanation": "With both ends fixed, the points of contraflexure occur at L/4 from each end, making the effective buckling length Le = L/2 and critical load 4 times that of a pinned-pinned column."
-            },
-            {
-                "topic": "Fluid Mechanics",
-                "question": "For fully developed laminar flow through a circular pipe, the friction factor (Darcy-Weisbach) f in terms of Reynolds number Re is:",
-                "options": ["16 / Re", "32 / Re", "64 / Re", "0.316 / Re^0.25"],
-                "answer": "64 / Re",
-                "explanation": "The Darcy friction factor for laminar pipe flow is f = 64/Re (whereas the Fanning friction factor is 16/Re)."
-            },
-        ],
-    },
-    "General Awareness & Aptitude": {
-        1: [
-            {
-                "topic": "General Aptitude",
-                "question": "If a train travels 180 km in 3 hours, what is its speed in m/s?",
-                "options": ["15 m/s", "16.67 m/s", "20 m/s", "25 m/s"],
-                "answer": "16.67 m/s",
-                "explanation": "Speed = 180 / 3 = 60 km/h. Converting to m/s: 60 × (5/18) = 16.67 m/s."
-            },
-            {
-                "topic": "MP GK",
-                "question": "Which thermal power station is located in Umaria district of Madhya Pradesh?",
-                "options": ["Satpura TPS", "Sanjay Gandhi TPS (Birsinghpur)", "Amarkantak TPS", "Singaji TPS"],
-                "answer": "Sanjay Gandhi TPS (Birsinghpur)",
-                "explanation": "Sanjay Gandhi Thermal Power Station is operated by MPPGCL in Birsinghpur, Umaria district, Madhya Pradesh."
-            },
-        ],
-        2: [
-            {
-                "topic": "General Aptitude",
-                "question": "A can complete a job in 12 days and B can complete it in 18 days. How many days will they take working together?",
-                "options": ["6.5 days", "7.2 days", "8 days", "9 days"],
-                "answer": "7.2 days",
-                "explanation": "Combined work rate = 1/12 + 1/18 = 5/36 job/day. Time = 36/5 = 7.2 days."
-            },
-            {
-                "topic": "Reasoning",
-                "question": "Find the next number in the series: 2, 6, 12, 20, 30, ?",
-                "options": ["38", "40", "42", "44"],
-                "answer": "42",
-                "explanation": "The pattern is n(n + 1): 1×2=2, 2×3=6, 3×4=12, 4×5=20, 5×6=30, so next is 6×7 = 42."
-            },
-        ],
-        3: [
-            {
-                "topic": "General Aptitude",
-                "question": "The difference between compound interest and simple interest on ₹10,000 for 2 years at 8% per annum compounded annually is:",
-                "options": ["₹54", "₹60", "₹64", "₹72"],
-                "answer": "₹64",
-                "explanation": "For 2 years, CI - SI = P × (r/100)² = 10000 × (0.08)² = 10000 × 0.0064 = ₹64."
-            },
-            {
-                "topic": "General Aptitude",
-                "question": "In how many ways can 5 engineers be seated in a row if 2 specific engineers must always sit together?",
-                "options": ["24", "36", "48", "60"],
-                "answer": "48",
-                "explanation": "Treat the 2 engineers as one unit: 4 units can be arranged in 4! = 24 ways, and the 2 engineers can swap places in 2! = 2 ways. Total = 24 × 2 = 48."
-            },
-        ],
-    },
+    "Electrical": [
+        {
+            "id": "EE1",
+            "ref": "GATE EE – Network Theory",
+            "level": 1,
+            "question": "For a series RLC circuit at resonance, the impedance of the circuit is:",
+            "options": ["Maximum and purely inductive", "Minimum and equal to R", "Zero", "Maximum and purely resistive"],
+            "answer": "Minimum and equal to R",
+            "explanation": "At resonance (ωL = 1/ωC), the reactive components cancel out, so Z = R (minimum possible impedance)."
+        },
+        {
+            "id": "EE2",
+            "ref": "GATE EE – Electrical Machines",
+            "level": 1,
+            "question": "The efficiency of a two-winding transformer is maximum when:",
+            "options": ["Iron loss = 2 × Copper loss", "Copper loss = Iron loss", "Copper loss = 0", "Power factor is zero"],
+            "answer": "Copper loss = Iron loss",
+            "explanation": "Differentiating efficiency with respect to load current shows maximum efficiency occurs when variable (copper) loss equals constant (iron/core) loss."
+        },
+        {
+            "id": "EE3",
+            "ref": "GATE EE – Measurements",
+            "level": 1,
+            "question": "Creeping in a single-phase induction-type energy meter is prevented by:",
+            "options": ["Using a shading band", "Drilling two diametrically opposite holes in the aluminium disc", "Increasing the braking magnet strength", "Using a series inductor"],
+            "answer": "Drilling two diametrically opposite holes in the aluminium disc",
+            "explanation": "Two opposite holes distort the eddy-current path when the hole passes under the pressure coil, locking the disc against slow rotation at no load."
+        },
+        {
+            "id": "EE4",
+            "ref": "GATE EE – Power Systems",
+            "level": 2,
+            "question": "In a load-flow study, which quantities are specified at a PV (generator) bus?",
+            "options": ["P and Q", "V and δ", "P and |V|", "Q and |V|"],
+            "answer": "P and |V|",
+            "explanation": "At a voltage-controlled (PV) generator bus, active power (P) and voltage magnitude (|V|) are specified, while Q and δ are solved."
+        },
+        {
+            "id": "EE5",
+            "ref": "GATE EE – Electrical Machines",
+            "level": 2,
+            "question": "A 4-pole, 50 Hz, 3-phase induction motor runs at 1440 rpm. What is the frequency of the rotor current?",
+            "options": ["1.5 Hz", "2 Hz", "3 Hz", "4 Hz"],
+            "answer": "2 Hz",
+            "explanation": "Synchronous speed Ns = 120×50/4 = 1500 rpm. Slip s = (1500 - 1440)/1500 = 0.04. Rotor frequency fr = s × f = 0.04 × 50 = 2 Hz."
+        },
+        {
+            "id": "EE6",
+            "ref": "GATE EE – Control Systems",
+            "level": 2,
+            "question": "A unity feedback system has an open-loop transfer function G(s) = K / [s(s + 2)]. The steady-state error for a unit step input is:",
+            "options": ["0", "2 / K", "1 / (1 + K)", "Infinity"],
+            "answer": "0",
+            "explanation": "Because the system has one pole at the origin (Type-1), its position error constant Kp is infinite, making steady-state error for a unit step input 0."
+        },
+        {
+            "id": "EE7",
+            "ref": "GATE EE – Power Systems (2026 Concept)",
+            "level": 3,
+            "question": "The operating characteristic of a reactance relay is given by X ≤ X₀. In the impedance (R-X) plane, this characteristic is a:",
+            "options": ["Circle passing through the origin", "Straight line parallel to the R-axis", "Straight line parallel to the X-axis", "Circle centered at the origin"],
+            "answer": "Straight line parallel to the R-axis",
+            "explanation": "X ≤ X₀ depends only on reactance and is independent of resistance R, forming a horizontal straight line parallel to the R-axis."
+        },
+        {
+            "id": "EE8",
+            "ref": "GATE EE – Power Electronics",
+            "level": 3,
+            "question": "In a single-phase full-wave controlled bridge rectifier with continuous inductive load current, the firing angle is α = 60° and peak supply voltage is Vm. The average output voltage is:",
+            "options": ["Vm / π", "2Vm / π", "Vm / (2π)", "3Vm / π"],
+            "answer": "Vm / π",
+            "explanation": "Vdc = (2Vm / π) cos α. For α = 60°, cos 60° = 0.5, so Vdc = Vm / π."
+        },
+        {
+            "id": "EE9",
+            "ref": "GATE EE – Power Systems",
+            "level": 3,
+            "question": "In a 3-phase power system with N buses, P generator buses, and Q load buses (excluding 1 slack bus), the size of the Jacobian matrix in the Newton-Raphson load flow method is:",
+            "options": ["(2Q + P) × (2Q + P)", "(N - 1) × (N - 1)", "2N × 2N", "(P + Q) × (P + Q)"],
+            "answer": "(2Q + P) × (2Q + P)",
+            "explanation": "Each load bus has 2 unknowns (|V|, δ) and each generator (PV) bus has 1 unknown (δ). Total unknowns = 2Q + P."
+        },
+        {
+            "id": "EE10",
+            "ref": "GATE EE – Electrical Machines",
+            "level": 2,
+            "question": "An over-excited synchronous motor running at no load operates as a:",
+            "options": ["Synchronous inductor", "Synchronous condenser", "Induction generator", "Universal motor"],
+            "answer": "Synchronous condenser",
+            "explanation": "Over-exciting a synchronous motor makes it draw a leading current, supplying reactive power to the grid just like a capacitor bank."
+        },
+    ],
+    "Mechanical": [
+        {
+            "id": "ME1",
+            "ref": "GATE ME – Thermodynamics",
+            "level": 1,
+            "question": "A reversible adiabatic process is also known as an:",
+            "options": ["Isobaric process", "Isothermal process", "Isentropic process", "Isochoric process"],
+            "answer": "Isentropic process",
+            "explanation": "For a reversible adiabatic process, dQ = 0, so entropy change dS = δQrev / T = 0, meaning entropy remains constant."
+        },
+        {
+            "id": "ME2",
+            "ref": "GATE ME – Strength of Materials",
+            "level": 1,
+            "question": "The ratio of lateral strain to linear (longitudinal) strain within the elastic limit is called:",
+            "options": ["Young's modulus", "Bulk modulus", "Shear modulus", "Poisson's ratio"],
+            "answer": "Poisson's ratio",
+            "explanation": "Poisson's ratio (ν) is defined as the negative ratio of transverse (lateral) strain to axial (longitudinal) strain."
+        },
+        {
+            "id": "ME3",
+            "ref": "GATE ME – Fluid Mechanics",
+            "level": 1,
+            "question": "The dimensionless number representing the ratio of inertia force to viscous force is:",
+            "options": ["Froude number", "Reynolds number", "Mach number", "Weber number"],
+            "answer": "Reynolds number",
+            "explanation": "Re = ρVD / μ is the ratio of inertial forces to viscous forces and determines whether flow is laminar or turbulent."
+        },
+        {
+            "id": "ME4",
+            "ref": "GATE ME – Heat Transfer",
+            "level": 2,
+            "question": "For a sphere of thermal conductivity k surrounded by a fluid with convective heat transfer coefficient h, the critical radius of insulation is:",
+            "options": ["k / h", "2k / h", "h / k", "k / 2h"],
+            "answer": "2k / h",
+            "explanation": "Minimizing total thermal resistance for a sphere yields rc = 2k / h (twice the value for a cylinder, k / h)."
+        },
+        {
+            "id": "ME5",
+            "ref": "GATE ME – Theory of Machines",
+            "level": 2,
+            "question": "A planar mechanism has 4 links and 4 revolute pairs. According to Kutzbach criterion, its degree of freedom (DOF) is:",
+            "options": ["0", "1", "2", "3"],
+            "answer": "1",
+            "explanation": "DOF = 3(L - 1) - 2J - H = 3(4 - 1) - 2(4) - 0 = 9 - 8 = 1 (a classic four-bar linkage)."
+        },
+        {
+            "id": "ME6",
+            "ref": "GATE ME – Manufacturing",
+            "level": 2,
+            "question": "In Taylor's tool life equation VTⁿ = C, the constant C represents:",
+            "options": ["Cutting speed for 1 minute tool life", "Tool life for 1 m/min speed", "Feed rate at zero wear", "Shear angle"],
+            "answer": "Cutting speed for 1 minute tool life",
+            "explanation": "Substituting T = 1 minute into VTⁿ = C gives V = C."
+        },
+        {
+            "id": "ME7",
+            "ref": "GATE ME – Fluid Mechanics",
+            "level": 3,
+            "question": "For fully developed laminar flow between two stationary parallel plates, the ratio of maximum velocity to average velocity is:",
+            "options": ["1.25", "1.5", "2.0", "2.5"],
+            "answer": "1.5",
+            "explanation": "Between parallel plates, u_max / u_avg = 3/2 = 1.5 (whereas for a circular pipe it is 2.0)."
+        },
+        {
+            "id": "ME8",
+            "ref": "GATE ME – Strength of Materials",
+            "level": 3,
+            "question": "A solid circular shaft of diameter D transmits torque T. If the diameter is doubled to 2D while keeping the maximum shear stress constant, the torque capacity increases by a factor of:",
+            "options": ["2", "4", "8", "16"],
+            "answer": "8",
+            "explanation": "Torque capacity T = (π/16) τ_max D³, so T ∝ D³. Doubling D increases T by 2³ = 8 times."
+        },
+        {
+            "id": "ME9",
+            "ref": "GATE ME – Power Plant Engineering",
+            "level": 2,
+            "question": "Which modification to an ideal Rankine cycle increases its average temperature of heat addition by using turbine-bled steam to heat feedwater?",
+            "options": ["Reheating", "Regeneration", "Superheating", "Subcooling"],
+            "answer": "Regeneration",
+            "explanation": "Regenerative feedwater heating bleeds steam from the turbine to preheat boiler feedwater, raising the mean temperature of heat addition and improving thermal efficiency."
+        },
+        {
+            "id": "ME10",
+            "ref": "GATE ME – I.C. Engines",
+            "level": 3,
+            "question": "In an air-standard Brayton cycle with pressure ratio rp and specific heat ratio γ, the thermal efficiency is:",
+            "options": ["1 - rp^((1-γ)/γ)", "1 - rp^(γ-1)", "1 - 1/rp^(γ)", "1 - 1/rp"],
+            "answer": "1 - rp^((1-γ)/γ)",
+            "explanation": "For an ideal Brayton cycle, η = 1 - 1 / [rp^((γ-1)/γ)] = 1 - rp^((1-γ)/γ)."
+        },
+    ],
+    "General Aptitude": [
+        {
+            "id": "GA1",
+            "ref": "GATE GA – Quantitative",
+            "level": 1,
+            "question": "If 20% of a number is 45, what is 60% of the same number?",
+            "options": ["90", "120", "135", "150"],
+            "answer": "135",
+            "explanation": "60% is three times 20%, so 3 × 45 = 135."
+        },
+        {
+            "id": "GA2",
+            "ref": "GATE GA – Quantitative",
+            "level": 2,
+            "question": "Two pipes A and B can fill a tank in 10 hours and 15 hours respectively. If both are opened together, how long will it take to fill the tank?",
+            "options": ["5 hours", "6 hours", "7.5 hours", "8 hours"],
+            "answer": "6 hours",
+            "explanation": "Combined rate = 1/10 + 1/15 = 5/30 = 1/6 tank/hour, so time = 6 hours."
+        },
+        {
+            "id": "GA3",
+            "ref": "GATE GA – Analytical",
+            "level": 2,
+            "question": "Find the next term in the series: 3, 9, 27, 81, ?",
+            "options": ["162", "216", "243", "324"],
+            "answer": "243",
+            "explanation": "Each term is multiplied by 3 (powers of 3): 81 × 3 = 243."
+        },
+        {
+            "id": "GA4",
+            "ref": "GATE GA – Quantitative",
+            "level": 3,
+            "question": "The probability of getting at least one head when a fair coin is tossed 3 times is:",
+            "options": ["3/8", "1/2", "7/8", "5/8"],
+            "answer": "7/8",
+            "explanation": "P(at least one head) = 1 - P(all tails) = 1 - (1/2)³ = 1 - 1/8 = 7/8."
+        },
+        {
+            "id": "GA5",
+            "ref": "GATE GA – Verbal/Logic",
+            "level": 1,
+            "question": "A clock shows 3:00. What is the angle between the hour hand and the minute hand?",
+            "options": ["60°", "75°", "90°", "120°"],
+            "answer": "90°",
+            "explanation": "At 3:00, the minute hand is at 12 and the hour hand is at 3, separated by 3/12 of 360° = 90°."
+        },
+    ],
 }
 
 LEVEL_LABELS = {1: "Easy", 2: "Medium", 3: "Hard"}
+QUESTIONS_PER_SESSION = 5  # Picks a fresh random set of 5 on every page refresh
 
-# Initialize session state
-def init_state():
-    defaults = {
-        "branch": "Electrical",
-        "difficulty": 1,
-        "score": 0,
-        "attempted": 0,
-        "current_q": None,
-        "used_questions": set(),
-        "submitted": False,
-        "last_correct": False,
-        "finished": False,
-    }
-    for k, v in defaults.items():
-        if k not in st.session_state:
-            st.session_state[k] = v
 
-def pick_next_question():
-    branch = st.session_state.branch
-    level = st.session_state.difficulty
-    pool = [
-        q for q in QUESTION_BANK[branch][level]
-        if q["question"] not in st.session_state.used_questions
-    ]
-    # If current level exhausted, check other levels before finishing
-    if not pool:
-        for alt_level in (level, 1, 2, 3):
-            alt_pool = [
-                q for q in QUESTION_BANK[branch][alt_level]
-                if q["question"] not in st.session_state.used_questions
-            ]
-            if alt_pool:
-                st.session_state.difficulty = alt_level
-                pool = alt_pool
-                break
-
-    if not pool:
-        st.session_state.current_q = None
-        st.session_state.finished = True
-    else:
-        q = random.choice(pool)
-        st.session_state.current_q = q
-        st.session_state.used_questions.add(q["question"])
-        st.session_state.submitted = False
-        st.session_state.last_correct = False
-
-def reset_quiz(new_branch):
-    st.session_state.branch = new_branch
-    st.session_state.difficulty = 1
-    st.session_state.score = 0
-    st.session_state.attempted = 0
-    st.session_state.used_questions = set()
+def build_new_session(branch: str):
+    """Generates a fresh random question set whenever the page refreshes or restarts."""
+    pool = QUESTION_BANK[branch]
+    k = min(QUESTIONS_PER_SESSION, len(pool))
+    fresh_set = random.sample(pool, k)
+    st.session_state.branch = branch
+    st.session_state.session_total = k
+    st.session_state.remaining = fresh_set  # Queue of questions not yet answered correctly
+    st.session_state.mastered = []
+    st.session_state.attempts = 0
+    st.session_state.current_q = None
     st.session_state.submitted = False
     st.session_state.last_correct = False
-    st.session_state.finished = False
+    st.session_state.difficulty = 1
+    st.session_state.q_counter = 0
     pick_next_question()
 
-init_state()
+
+def pick_next_question():
+    if not st.session_state.remaining:
+        st.session_state.current_q = None
+        return
+
+    # Prefer a question matching or closest to the current difficulty level
+    target = st.session_state.difficulty
+    candidates = [q for q in st.session_state.remaining if q["level"] == target]
+    if not candidates:
+        candidates = sorted(
+            st.session_state.remaining,
+            key=lambda q: abs(q["level"] - target),
+        )
+        chosen = candidates[0]
+    else:
+        chosen = random.choice(candidates)
+
+    st.session_state.current_q = chosen
+    st.session_state.submitted = False
+    st.session_state.last_correct = False
+    st.session_state.q_counter += 1
+
+
+# Initialize once per browser page load (refresh creates a new session -> new random set)
+if "remaining" not in st.session_state:
+    build_new_session("Electrical")
 
 # Sidebar controls
 st.sidebar.header("MPPGCL AE Settings")
 selected_branch = st.sidebar.selectbox(
-    "Select Syllabus Section",
+    "Select Branch / Section",
     list(QUESTION_BANK.keys()),
     index=list(QUESTION_BANK.keys()).index(st.session_state.branch),
 )
 if selected_branch != st.session_state.branch:
-    reset_quiz(selected_branch)
+    build_new_session(selected_branch)
     st.rerun()
 
-if st.sidebar.button("Restart Quiz"):
-    reset_quiz(selected_branch)
+if st.sidebar.button("🔄 New Random Set"):
+    build_new_session(selected_branch)
     st.rerun()
 
-# Load first question if empty
-if st.session_state.current_q is None and not st.session_state.finished:
-    pick_next_question()
+st.sidebar.info(
+    "💡 **Mastery Mode:** Wrong answers return to the queue. "
+    "The quiz continues until you answer every question in this set correctly. "
+    "Refresh the page anytime for a brand-new set."
+)
 
-# Header & Status Metrics
+# Header & Progress Metrics
 st.title("⚡ MPPGCL AE Adaptive Quiz")
-st.caption(f"Syllabus Section: **{st.session_state.branch}** | No negative marking (official CBT pattern)")
+st.caption(f"Branch: **{st.session_state.branch}** | Referenced from **GATE Previous Year Patterns**")
+
+mastered_count = len(st.session_state.mastered)
+total = st.session_state.session_total
 
 col1, col2, col3 = st.columns(3)
-col1.metric("Difficulty Level", LEVEL_LABELS[st.session_state.difficulty])
-col2.metric("Score", f"{st.session_state.score} / {st.session_state.attempted}")
-accuracy = (
-    f"{(st.session_state.score / st.session_state.attempted) * 100:.0f}%"
-    if st.session_state.attempted > 0
-    else "—"
-)
-col3.metric("Accuracy", accuracy)
+col1.metric("Mastered", f"{mastered_count} / {total}")
+col2.metric("Target Difficulty", LEVEL_LABELS[st.session_state.difficulty])
+col3.metric("Total Attempts", st.session_state.attempts)
 
+st.progress(mastered_count / total if total > 0 else 0)
 st.divider()
 
-# Quiz Body
-if st.session_state.finished:
-    st.success("🎉 You have completed all available questions in this section!")
-    st.write(f"**Final Score:** {st.session_state.score} / {st.session_state.attempted}")
-    if st.button("Start Again"):
-        reset_quiz(st.session_state.branch)
+# Main Quiz Flow
+if not st.session_state.remaining and st.session_state.current_q is None:
+    st.success("🎉 Congratulations! You answered every question in this set correctly.")
+    st.write(f"**Branch:** {st.session_state.branch} &nbsp;|&nbsp; **Total Attempts:** {st.session_state.attempts}")
+    if st.button("Load a Fresh Question Set", type="primary"):
+        build_new_session(st.session_state.branch)
         st.rerun()
 else:
     q = st.session_state.current_q
-    st.markdown(f"**Topic:** `{q['topic']}` &nbsp;|&nbsp; **Level:** `{LEVEL_LABELS[st.session_state.difficulty]}`")
+    st.markdown(
+        f"**Reference:** `{q['ref']}` &nbsp;|&nbsp; "
+        f"**Question Level:** `{LEVEL_LABELS[q['level']]}` &nbsp;|&nbsp; "
+        f"**Left to Master:** `{len(st.session_state.remaining)}`"
+    )
     st.subheader(q["question"])
 
     choice = st.radio(
-        "Choose one option:",
+        "Select one option:",
         q["options"],
         index=None,
-        key=f"radio_{st.session_state.attempted}",
+        key=f"q_{st.session_state.q_counter}_{q['id']}",
         disabled=st.session_state.submitted,
     )
 
@@ -325,11 +358,15 @@ else:
                 st.warning("Please select an option before submitting.")
             else:
                 st.session_state.submitted = True
-                st.session_state.attempted += 1
+                st.session_state.attempts += 1
                 if choice == q["answer"]:
-                    st.session_state.score += 1
                     st.session_state.last_correct = True
-                    # Increase difficulty level up to Hard (3)
+                    # Remove from remaining queue and add to mastered
+                    st.session_state.remaining = [
+                        item for item in st.session_state.remaining if item["id"] != q["id"]
+                    ]
+                    st.session_state.mastered.append(q["id"])
+                    # Increase difficulty up to Hard (3)
                     if st.session_state.difficulty < 3:
                         st.session_state.difficulty += 1
                 else:
@@ -337,11 +374,14 @@ else:
                 st.rerun()
     else:
         if st.session_state.last_correct:
-            st.success(f"✅ Correct! Difficulty for the next question is now **{LEVEL_LABELS[st.session_state.difficulty]}**.")
+            st.success(
+                f"✅ Correct! Question mastered. Next target difficulty: "
+                f"**{LEVEL_LABELS[st.session_state.difficulty]}**."
+            )
             st.info(f"**Explanation:** {q['explanation']}")
         else:
-            st.error(f"❌ Incorrect. The correct answer is **{q['answer']}**.")
-            st.write(f"**Difficulty stays at:** {LEVEL_LABELS[st.session_state.difficulty]}")
+            st.error("❌ Not quite right. This question will stay in your queue until you get it right!")
+            st.warning(f"Correct answer is hidden until mastered — try again when it returns.")
 
         if st.button("Next Question ➡️"):
             pick_next_question()
