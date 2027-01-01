@@ -10,7 +10,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 st.set_page_config(
-    page_title="MPPGCL AE & GMAT | Mastery Quiz",
+    page_title="ENGINEERING AND GMAT | Mastery Quiz",
     page_icon="⚡",
     layout="centered",
 )
