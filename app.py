@@ -1,4 +1,7 @@
+import json
+import os
 import random
+from datetime import date, datetime
 import streamlit as st
 
 st.set_page_config(
@@ -6,6 +9,8 @@ st.set_page_config(
     page_icon="⚡",
     layout="centered",
 )
+
+HISTORY_FILE = "quiz_history.json"
 
 # GATE Previous-Year Reference Question Bank
 # Levels: 1 = Easy, 2 = Medium, 3 = Hard
@@ -247,8 +252,59 @@ LEVEL_LABELS = {1: "Easy", 2: "Medium", 3: "Hard"}
 QUESTIONS_PER_SESSION = 5
 
 
+def load_all_history() -> dict:
+    if not os.path.exists(HISTORY_FILE):
+        return {}
+    try:
+        with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_all_history(data: dict) -> None:
+    try:
+        with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+    except OSError:
+        pass
+
+
+def make_user_key(name: str, dob: date) -> str:
+    clean_name = " ".join(name.strip().lower().split())
+    return f"{clean_name}|{dob.isoformat()}"
+
+
+def record_user_attempt(user_key: str, display_name: str, dob_str: str, branch: str, q: dict, selected: str, is_correct: bool, retry_num: int):
+    store = load_all_history()
+    profile = store.setdefault(
+        user_key,
+        {
+            "name": display_name.strip(),
+            "dob": dob_str,
+            "history": [],
+        },
+    )
+    profile["history"].append(
+        {
+            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "branch": branch,
+            "id": q["id"],
+            "ref": q["ref"],
+            "level": q["level"],
+            "question": q["question"],
+            "selected": selected,
+            "correct_answer": q["answer"],
+            "is_correct": is_correct,
+            "retry_num": retry_num,
+            "explanation": q["explanation"],
+        }
+    )
+    save_all_history(store)
+
+
 def shuffle_options(options: list[str], previous: list[str] | None = None) -> list[str]:
-    """Returns a shuffled copy of options, ensuring a different order on retry when possible."""
     if len(options) <= 1:
         return list(options)
     shuffled = list(options)
@@ -260,7 +316,6 @@ def shuffle_options(options: list[str], previous: list[str] | None = None) -> li
 
 
 def build_new_session(branch: str):
-    """Generates a fresh random question set on page load, branch switch, or reset."""
     pool = QUESTION_BANK[branch]
     k = min(QUESTIONS_PER_SESSION, len(pool))
     fresh_set = random.sample(pool, k)
@@ -268,13 +323,14 @@ def build_new_session(branch: str):
     st.session_state.session_total = k
     st.session_state.remaining = fresh_set
     st.session_state.mastered = []
-    st.session_state.wrong_counts = {}  # Tracks how many times each question ID was missed
-    st.session_state.option_orders = {}  # Stores latest shuffled option order per question ID
+    st.session_state.wrong_counts = {}
+    st.session_state.option_orders = {}
     st.session_state.attempts = 0
     st.session_state.current_q = None
     st.session_state.current_options = []
     st.session_state.submitted = False
     st.session_state.last_correct = False
+    st.session_state.last_selected = None
     st.session_state.difficulty = 1
     st.session_state.q_counter = 0
     pick_next_question(exclude_id=None)
@@ -286,7 +342,6 @@ def pick_next_question(exclude_id: str | None = None):
         st.session_state.current_options = []
         return
 
-    # Avoid repeating the exact question just missed if another question remains
     pool = [q for q in st.session_state.remaining if q["id"] != exclude_id]
     if not pool:
         pool = list(st.session_state.remaining)
@@ -300,7 +355,6 @@ def pick_next_question(exclude_id: str | None = None):
     chosen = random.choice(candidates)
     prev_order = st.session_state.option_orders.get(chosen["id"])
 
-    # Randomize options every time a previously wrong question returns
     if st.session_state.wrong_counts.get(chosen["id"], 0) > 0:
         options = shuffle_options(chosen["options"], previous=prev_order)
     else:
@@ -311,13 +365,57 @@ def pick_next_question(exclude_id: str | None = None):
     st.session_state.current_options = options
     st.session_state.submitted = False
     st.session_state.last_correct = False
+    st.session_state.last_selected = None
     st.session_state.q_counter += 1
 
 
-if "remaining" not in st.session_state:
-    build_new_session("Electrical")
+# Login Screen if not logged in
+if "user_key" not in st.session_state:
+    st.title("🔐 MPPGCL AE Adaptive Quiz — Login")
+    st.caption("Sign in with your **Name** and **Date of Birth** to save and review your previous questions.")
 
-# Sidebar controls
+    with st.form("login_form"):
+        name_input = st.text_input("Full Name", placeholder="e.g., Pallav Kumar Swarnkar")
+        dob_input = st.date_input(
+            "Date of Birth",
+            value=date(1995, 1, 1),
+            min_value=date(1950, 1, 1),
+            max_value=date.today(),
+        )
+        submitted_login = st.form_submit_button("Continue to Quiz", type="primary")
+
+    if submitted_login:
+        if not name_input.strip():
+            st.warning("Please enter your Name to continue.")
+        else:
+            key = make_user_key(name_input, dob_input)
+            store = load_all_history()
+            existing_count = len(store.get(key, {}).get("history", []))
+            st.session_state.user_key = key
+            st.session_state.user_name = name_input.strip()
+            st.session_state.user_dob = dob_input.isoformat()
+            build_new_session("Electrical")
+            if existing_count > 0:
+                st.toast(f"Welcome back! Loaded {existing_count} previous attempt(s).")
+            st.rerun()
+
+    st.caption(
+        "Note: On Streamlit Community Cloud, local JSON storage can reset after app restarts or redeploys. "
+        "For permanent cloud history, connect Supabase, Google Sheets, or GitHub commits."
+    )
+    st.stop()
+
+# Sidebar controls for logged-in user
+st.sidebar.header("Candidate Profile")
+st.sidebar.write(f"**Name:** {st.session_state.user_name}")
+st.sidebar.write(f"**DOB:** {st.session_state.user_dob}")
+
+if st.sidebar.button("🚪 Logout / Switch User"):
+    for k in list(st.session_state.keys()):
+        del st.session_state[k]
+    st.rerun()
+
+st.sidebar.divider()
 st.sidebar.header("MPPGCL AE Settings")
 selected_branch = st.sidebar.selectbox(
     "Select Branch / Section",
@@ -332,86 +430,132 @@ if st.sidebar.button("🔄 New Random Set"):
     build_new_session(selected_branch)
     st.rerun()
 
-st.sidebar.info(
-    "💡 **Adaptive Mastery Mode:** Wrong answers switch to a **new question** immediately "
-    "and return later with **randomized options** until every question in the set is mastered."
+st.title("⚡ MPPGCL AE Adaptive Quiz")
+st.caption(
+    f"Candidate: **{st.session_state.user_name}** | Branch: **{st.session_state.branch}** | "
+    "Referenced from **GATE Previous Year Patterns**"
 )
 
-# Header & Metrics
-st.title("⚡ MPPGCL AE Adaptive Quiz")
-st.caption(f"Branch: **{st.session_state.branch}** | Referenced from **GATE Previous Year Patterns**")
+tab_quiz, tab_review = st.tabs(["📝 Adaptive Quiz", "📚 Review Previous Questions"])
 
-mastered_count = len(st.session_state.mastered)
-total = st.session_state.session_total
+with tab_quiz:
+    mastered_count = len(st.session_state.mastered)
+    total = st.session_state.session_total
 
-col1, col2, col3 = st.columns(3)
-col1.metric("Mastered", f"{mastered_count} / {total}")
-col2.metric("Target Difficulty", LEVEL_LABELS[st.session_state.difficulty])
-col3.metric("Total Attempts", st.session_state.attempts)
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Mastered", f"{mastered_count} / {total}")
+    col2.metric("Target Difficulty", LEVEL_LABELS[st.session_state.difficulty])
+    col3.metric("Session Attempts", st.session_state.attempts)
 
-st.progress(mastered_count / total if total > 0 else 0)
-st.divider()
+    st.progress(mastered_count / total if total > 0 else 0)
+    st.divider()
 
-# Quiz Flow
-if not st.session_state.remaining and st.session_state.current_q is None:
-    st.success("🎉 Congratulations! You answered every question in this set correctly.")
-    st.write(f"**Branch:** {st.session_state.branch} &nbsp;|&nbsp; **Total Attempts:** {st.session_state.attempts}")
-    if st.button("Load a Fresh Question Set", type="primary"):
-        build_new_session(st.session_state.branch)
-        st.rerun()
-else:
-    q = st.session_state.current_q
-    retry_count = st.session_state.wrong_counts.get(q["id"], 0)
-    retry_badge = f" &nbsp;|&nbsp; **Retry #{retry_count} (Options Shuffled)**" if retry_count > 0 else ""
-
-    st.markdown(
-        f"**Reference:** `{q['ref']}` &nbsp;|&nbsp; "
-        f"**Question Level:** `{LEVEL_LABELS[q['level']]}` &nbsp;|&nbsp; "
-        f"**Left to Master:** `{len(st.session_state.remaining)}`**{retry_badge}**"
-    )
-    st.subheader(q["question"])
-
-    choice = st.radio(
-        "Select one option:",
-        st.session_state.current_options,
-        index=None,
-        key=f"q_{st.session_state.q_counter}_{q['id']}",
-        disabled=st.session_state.submitted,
-    )
-
-    if not st.session_state.submitted:
-        if st.button("Submit", type="primary"):
-            if choice is None:
-                st.warning("Please select an option before submitting.")
-            else:
-                st.session_state.submitted = True
-                st.session_state.attempts += 1
-                if choice == q["answer"]:
-                    st.session_state.last_correct = True
-                    st.session_state.remaining = [
-                        item for item in st.session_state.remaining if item["id"] != q["id"]
-                    ]
-                    st.session_state.mastered.append(q["id"])
-                    if st.session_state.difficulty < 3:
-                        st.session_state.difficulty += 1
-                else:
-                    st.session_state.last_correct = False
-                    st.session_state.wrong_counts[q["id"]] = (
-                        st.session_state.wrong_counts.get(q["id"], 0) + 1
-                    )
-                st.rerun()
+    if not st.session_state.remaining and st.session_state.current_q is None:
+        st.success("🎉 Congratulations! You answered every question in this set correctly.")
+        st.write(f"**Branch:** {st.session_state.branch} &nbsp;|&nbsp; **Total Attempts:** {st.session_state.attempts}")
+        if st.button("Load a Fresh Question Set", type="primary"):
+            build_new_session(st.session_state.branch)
+            st.rerun()
     else:
-        if st.session_state.last_correct:
-            st.success(
-                f"✅ Correct! Question mastered. Next target difficulty: "
-                f"**{LEVEL_LABELS[st.session_state.difficulty]}**."
-            )
-            st.info(f"**Explanation:** {q['explanation']}")
-            if st.button("Next Question ➡️"):
-                pick_next_question(exclude_id=None)
-                st.rerun()
+        q = st.session_state.current_q
+        retry_count = st.session_state.wrong_counts.get(q["id"], 0)
+        retry_badge = f" &nbsp;|&nbsp; **Retry #{retry_count} (Options Shuffled)**" if retry_count > 0 else ""
+
+        st.markdown(
+            f"**Reference:** `{q['ref']}` &nbsp;|&nbsp; "
+            f"**Question Level:** `{LEVEL_LABELS[q['level']]}` &nbsp;|&nbsp; "
+            f"**Left to Master:** `{len(st.session_state.remaining)}`**{retry_badge}**"
+        )
+        st.subheader(q["question"])
+
+        choice = st.radio(
+            "Select one option:",
+            st.session_state.current_options,
+            index=None,
+            key=f"q_{st.session_state.q_counter}_{q['id']}",
+            disabled=st.session_state.submitted,
+        )
+
+        if not st.session_state.submitted:
+            if st.button("Submit", type="primary"):
+                if choice is None:
+                    st.warning("Please select an option before submitting.")
+                else:
+                    is_correct = choice == q["answer"]
+                    st.session_state.submitted = True
+                    st.session_state.attempts += 1
+                    st.session_state.last_selected = choice
+
+                    record_user_attempt(
+                        user_key=st.session_state.user_key,
+                        display_name=st.session_state.user_name,
+                        dob_str=st.session_state.user_dob,
+                        branch=st.session_state.branch,
+                        q=q,
+                        selected=choice,
+                        is_correct=is_correct,
+                        retry_num=retry_count,
+                    )
+
+                    if is_correct:
+                        st.session_state.last_correct = True
+                        st.session_state.remaining = [
+                            item for item in st.session_state.remaining if item["id"] != q["id"]
+                        ]
+                        st.session_state.mastered.append(q["id"])
+                        if st.session_state.difficulty < 3:
+                            st.session_state.difficulty += 1
+                    else:
+                        st.session_state.last_correct = False
+                        st.session_state.wrong_counts[q["id"]] = retry_count + 1
+                    st.rerun()
         else:
-            st.error("❌ Incorrect. This question will be swapped for a new one and return later with shuffled options.")
-            if st.button("Switch to New Question ➡️"):
-                pick_next_question(exclude_id=q["id"])
-                st.rerun()
+            if st.session_state.last_correct:
+                st.success(
+                    f"✅ Correct! Question mastered. Next target difficulty: "
+                    f"**{LEVEL_LABELS[st.session_state.difficulty]}**."
+                )
+                st.info(f"**Explanation:** {q['explanation']}")
+                if st.button("Next Question ➡️"):
+                    pick_next_question(exclude_id=None)
+                    st.rerun()
+            else:
+                st.error("❌ Incorrect. This question will be swapped for a new one and return later with shuffled options.")
+                if st.button("Switch to New Question ➡️"):
+                    pick_next_question(exclude_id=q["id"])
+                    st.rerun()
+
+with tab_review:
+    store = load_all_history()
+    user_history = store.get(st.session_state.user_key, {}).get("history", [])
+
+    if not user_history:
+        st.info("No previous questions recorded yet for this Name and DOB. Answer a question in the quiz tab to start your log.")
+    else:
+        total_hist = len(user_history)
+        correct_hist = sum(1 for item in user_history if item.get("is_correct"))
+        r1, r2, r3 = st.columns(3)
+        r1.metric("Total Past Attempts", total_hist)
+        r2.metric("Correct", correct_hist)
+        r3.metric("Accuracy", f"{(correct_hist / total_hist) * 100:.0f}%")
+
+        filter_mode = st.selectbox(
+            "Filter history",
+            ["All Attempts", "Incorrect Only", "Correct Only"],
+        )
+
+        filtered = user_history
+        if filter_mode == "Incorrect Only":
+            filtered = [item for item in user_history if not item.get("is_correct")]
+        elif filter_mode == "Correct Only":
+            filtered = [item for item in user_history if item.get("is_correct")]
+
+        for idx, item in enumerate(reversed(filtered), start=1):
+            status = "✅ Correct" if item.get("is_correct") else "❌ Incorrect"
+            header = f"{idx}. [{item.get('branch')}] {status} — {item.get('ref')} ({item.get('timestamp')})"
+            with st.expander(header):
+                st.write(f"**Question:** {item.get('question')}")
+                st.write(f"**Your Answer:** {item.get('selected')}")
+                st.write(f"**Correct Answer:** {item.get('correct_answer')}")
+                st.write(f"**Retry #:** {item.get('retry_num', 0)}")
+                st.info(f"**Explanation:** {item.get('explanation')}")
