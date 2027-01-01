@@ -1,7 +1,10 @@
+import csv
+import io
 import json
 import os
 import random
-from datetime import date, datetime
+from collections import defaultdict
+from datetime import datetime
 import streamlit as st
 
 st.set_page_config(
@@ -253,38 +256,8 @@ QUESTION_BANK = {
     ],
 }
 
-MONTH_MAP = {
-    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
-    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
-}
-MONTH_NAMES = {
-    1: "Jan", 2: "Feb", 3: "Mar", 4: "Apr", 5: "May", 6: "Jun",
-    7: "Jul", 8: "Aug", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dec",
-}
-
 LEVEL_LABELS = {1: "Easy", 2: "Medium", 3: "Hard"}
 QUESTIONS_PER_SESSION = 5
-
-
-def parse_dob_dd_mmm_yyyy(dob_text: str) -> date | None:
-    """Parses DD-MMM-YYYY case-insensitively (e.g., 10-Nov-1990 or 10-nov-1990)."""
-    parts = dob_text.strip().split("-")
-    if len(parts) != 3:
-        return None
-    day_str, mon_str, year_str = (p.strip() for p in parts)
-    if not (day_str.isdigit() and year_str.isdigit() and len(year_str) == 4):
-        return None
-    month = MONTH_MAP.get(mon_str.lower())
-    if month is None:
-        return None
-    try:
-        return date(int(year_str), month, int(day_str))
-    except ValueError:
-        return None
-
-
-def format_dob_dd_mmm_yyyy(d: date) -> str:
-    return f"{d.day:02d}-{MONTH_NAMES[d.month]}-{d.year:04d}"
 
 
 def load_all_history() -> dict:
@@ -306,15 +279,225 @@ def save_all_history(data: dict) -> None:
         pass
 
 
-def make_user_key(name: str, dob_formatted: str, branch: str) -> str:
+def make_user_key(name: str, branch: str) -> str:
     clean_name = " ".join(name.strip().lower().split())
-    return f"{clean_name}|{dob_formatted.lower()}|{branch.lower()}"
+    return f"{clean_name}|{branch.lower()}"
+
+
+def build_history_csv(records: list[dict]) -> str:
+    buf = io.StringIO()
+    fieldnames = [
+        "timestamp",
+        "branch",
+        "id",
+        "ref",
+        "level",
+        "question",
+        "selected",
+        "correct_answer",
+        "is_correct",
+        "retry_num",
+        "explanation",
+    ]
+    writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+    for row in records:
+        writer.writerow(row)
+    return buf.getvalue()
+
+
+def _ascii_pdf_safe(text: str) -> str:
+    replacements = {
+        "–": "-", "—": "-", "×": "x", "≤": "<=", "≥": ">=", "≠": "!=",
+        "α": "alpha", "δ": "delta", "ω": "omega", "π": "pi", "γ": "gamma",
+        "ν": "nu", "μ": "mu", "ρ": "rho", "τ": "tau", "η": "eta",
+        "²": "^2", "³": "^3", "°": " deg", "→": "->", "✅": "[OK]", "❌": "[X]",
+        "⚡": "", "🔐": "", "📝": "", "📚": "", "🎉": "", "💡": "",
+    }
+    out = str(text or "")
+    for k, v in replacements.items():
+        out = out.replace(k, v)
+    return out.encode("latin-1", errors="replace").decode("latin-1")
+
+
+def _wrap_lines(text: str, width: int = 88) -> list[str]:
+    clean = _ascii_pdf_safe(text)
+    lines: list[str] = []
+    for paragraph in clean.splitlines() or [""]:
+        words = paragraph.split()
+        if not words:
+            lines.append("")
+            continue
+        cur = words[0]
+        for w in words[1:]:
+            if len(cur) + 1 + len(w) <= width:
+                cur += " " + w
+            else:
+                lines.append(cur)
+                cur = w
+        lines.append(cur)
+    return lines
+
+
+def build_minimal_pdf_bytes(lines: list[str]) -> bytes:
+    """Pure-Python PDF 1.4 writer with no external dependencies."""
+    lines_per_page = 48
+    pages = [lines[i : i + lines_per_page] for i in range(0, max(len(lines), 1), lines_per_page)]
+
+    objects: list[bytes] = []
+    # 1: Catalog, 2: Pages, 3: Font
+    objects.append(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+    page_obj_nums = []
+    content_objs: list[tuple[int, bytes]] = []
+
+    next_obj_num = 4
+    font_obj_num = 3
+    for page_lines in pages:
+        page_num = next_obj_num
+        content_num = next_obj_num + 1
+        next_obj_num += 2
+        page_obj_nums.append(page_num)
+
+        stream_cmds = ["BT", "/F1 10 Tf", "45 760 Td", "14 TL"]
+        for idx, line in enumerate(page_lines):
+            escaped = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            if idx == 0:
+                stream_cmds.append(f"({escaped}) Tj")
+            else:
+                stream_cmds.append(f"T* ({escaped}) Tj")
+        stream_cmds.append("ET")
+        stream_bytes = "\n".join(stream_cmds).encode("latin-1", errors="replace")
+
+        content_objs.append(
+            (
+                content_num,
+                f"{content_num} 0 obj\n<< /Length {len(stream_bytes)} >>\nstream\n".encode("ascii")
+                + stream_bytes
+                + b"\nendstream\nendobj\n",
+            )
+        )
+        objects.append(
+            f"{page_num} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 {font_obj_num} 0 R >> >> /Contents {content_num} 0 R >>\nendobj\n".encode("ascii")
+        )
+
+    kids = " ".join(f"{n} 0 R" for n in page_obj_nums)
+    pages_obj = f"2 0 obj\n<< /Type /Pages /Kids [{kids}] /Count {len(page_obj_nums)} >>\nendobj\n".encode("ascii")
+    font_obj = b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n"
+
+    all_objs = [objects[0], pages_obj, font_obj] + objects[1:] + [c for _, c in content_objs]
+    all_objs.sort(key=lambda b: int(b.split(b" ", 1)[0]))
+
+    buf = io.BytesIO()
+    buf.write(b"%PDF-1.4\n")
+    offsets = [0]
+    for obj in all_objs:
+        offsets.append(buf.tell())
+        buf.write(obj)
+
+    xref_pos = buf.tell()
+    buf.write(f"xref\n0 {len(offsets)}\n".encode("ascii"))
+    buf.write(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        buf.write(f"{off:010d} 00000 n \n".encode("ascii"))
+    buf.write(
+        f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+    )
+    return buf.getvalue()
+
+
+def build_history_pdf_summary(
+    user_name: str,
+    branch_label: str,
+    active_section: str,
+    filter_mode: str,
+    records: list[dict],
+) -> bytes:
+    total = len(records)
+    correct = sum(1 for r in records if r.get("is_correct"))
+    accuracy = (correct / total * 100.0) if total else 0.0
+
+    by_topic: dict[str, list[bool]] = defaultdict(list)
+    by_level: dict[int, list[bool]] = defaultdict(list)
+    wrong_by_q: dict[str, dict] = {}
+
+    for r in records:
+        ref = r.get("ref", "General")
+        lvl = int(r.get("level", 1))
+        ok = bool(r.get("is_correct"))
+        by_topic[ref].append(ok)
+        by_level[lvl].append(ok)
+        if not ok:
+            qid = r.get("id", r.get("question", ""))
+            entry = wrong_by_q.setdefault(
+                qid,
+                {"ref": ref, "question": r.get("question", ""), "misses": 0},
+            )
+            entry["misses"] += 1
+
+    lines: list[str] = []
+    lines.extend(_wrap_lines("MPPGCL AE - GATE PYQ QUIZ PROGRESS & ANALYSIS REPORT"))
+    lines.extend(_wrap_lines(f"Candidate: {user_name} | Registered Branch: {branch_label}"))
+    lines.extend(_wrap_lines(f"Current Section: {active_section} | Filter: {filter_mode}"))
+    lines.extend(_wrap_lines(f"Generated On: {datetime.now().strftime('%d-%b-%Y %H:%M:%S')}"))
+    lines.append("-" * 88)
+    lines.extend(_wrap_lines(f"Overall Attempts: {total} | Correct: {correct} | Accuracy: {accuracy:.1f}%"))
+    lines.append("")
+
+    lines.extend(_wrap_lines("1. Topic / Reference Accuracy Analysis"))
+    for ref, outcomes in sorted(by_topic.items(), key=lambda kv: sum(kv[1]) / max(len(kv[1]), 1)):
+        ok_cnt = sum(outcomes)
+        pct = ok_cnt / len(outcomes) * 100.0
+        lines.extend(_wrap_lines(f"  - {ref}: {ok_cnt}/{len(outcomes)} ({pct:.0f}%)"))
+    lines.append("")
+
+    lines.extend(_wrap_lines("2. Difficulty Level Breakdown"))
+    for lvl in (1, 2, 3):
+        outcomes = by_level.get(lvl, [])
+        if outcomes:
+            ok_cnt = sum(outcomes)
+            pct = ok_cnt / len(outcomes) * 100.0
+            lines.extend(_wrap_lines(f"  - {LEVEL_LABELS[lvl]}: {ok_cnt}/{len(outcomes)} ({pct:.0f}%)"))
+    lines.append("")
+
+    lines.extend(_wrap_lines("3. Priority Revision (Most Missed Questions)"))
+    if not wrong_by_q:
+        lines.extend(_wrap_lines("  - No missed questions in this filtered set."))
+    else:
+        for info in sorted(wrong_by_q.values(), key=lambda x: -x["misses"])[:8]:
+            lines.extend(_wrap_lines(f"  - [{info['misses']}x miss] ({info['ref']}) {info['question']}"))
+    lines.append("")
+
+    lines.extend(_wrap_lines("4. Recent Attempt Log (Latest 20)"))
+    for idx, item in enumerate(list(reversed(records))[:20], start=1):
+        status = "CORRECT" if item.get("is_correct") else "INCORRECT"
+        lines.extend(
+            _wrap_lines(
+                f"{idx}. [{item.get('timestamp')}] {status} | {item.get('ref')} | "
+                f"Q: {item.get('question')} | Yours: {item.get('selected')} | Ans: {item.get('correct_answer')}"
+            )
+        )
+
+    try:
+        from fpdf import FPDF  # type: ignore
+
+        pdf = FPDF()
+        pdf.set_auto_page_break(auto=True, margin=15)
+        pdf.add_page()
+        pdf.set_font("Helvetica", size=10)
+        for line in lines:
+            pdf.multi_cell(0, 5.5, line)
+        raw = pdf.output(dest="S")
+        if isinstance(raw, (bytes, bytearray)):
+            return bytes(raw)
+        return raw.encode("latin-1", errors="replace")
+    except Exception:
+        return build_minimal_pdf_bytes(lines)
 
 
 def record_user_attempt(
     user_key: str,
     display_name: str,
-    dob_str: str,
     branch: str,
     q: dict,
     selected: str,
@@ -326,7 +509,6 @@ def record_user_attempt(
         user_key,
         {
             "name": display_name.strip(),
-            "dob": dob_str,
             "branch": branch,
             "history": [],
         },
@@ -417,11 +599,10 @@ def pick_next_question(exclude_id: str | None = None) -> None:
 # Login Screen if not logged in
 if "user_key" not in st.session_state:
     st.title("🔐 MPPGCL AE Adaptive Quiz — Login")
-    st.caption("Sign in with your **Name**, **Date of Birth (DD-MMM-YYYY)**, and **Branch (EE / ME)**.")
+    st.caption("Sign in with your **Name** and **Branch (EE / ME)** to save and review your previous questions.")
 
     with st.form("login_form"):
         name_input = st.text_input("Full Name", placeholder="e.g., Pallav Kumar Swarnkar")
-        dob_input = st.text_input("Date of Birth (DD-MMM-YYYY)", placeholder="e.g., 10-Nov-1990")
         branch_choice = st.radio(
             "Select Engineering Branch",
             list(BRANCH_OPTIONS.keys()),
@@ -430,20 +611,15 @@ if "user_key" not in st.session_state:
         submitted_login = st.form_submit_button("Continue to Quiz", type="primary")
 
     if submitted_login:
-        parsed_dob = parse_dob_dd_mmm_yyyy(dob_input)
         if not name_input.strip():
             st.warning("Please enter your Name to continue.")
-        elif parsed_dob is None or parsed_dob > date.today():
-            st.warning("Enter a valid Date of Birth in DD-MMM-YYYY format (e.g., 10-Nov-1990).")
         else:
-            dob_formatted = format_dob_dd_mmm_yyyy(parsed_dob)
             selected_branch = BRANCH_OPTIONS[branch_choice]
-            key = make_user_key(name_input, dob_formatted, selected_branch)
+            key = make_user_key(name_input, selected_branch)
             store = load_all_history()
             existing_count = len(store.get(key, {}).get("history", []))
             st.session_state.user_key = key
             st.session_state.user_name = name_input.strip()
-            st.session_state.user_dob = dob_formatted
             st.session_state.login_branch_label = branch_choice
             build_new_session(selected_branch)
             if existing_count > 0:
@@ -459,7 +635,6 @@ if "user_key" not in st.session_state:
 # Sidebar controls for logged-in user
 st.sidebar.header("Candidate Profile")
 st.sidebar.write(f"**Name:** {st.session_state.user_name}")
-st.sidebar.write(f"**DOB:** {st.session_state.user_dob}")
 st.sidebar.write(f"**Branch:** {st.session_state.login_branch_label}")
 
 if st.sidebar.button("🚪 Logout / Switch User"):
@@ -542,7 +717,6 @@ with tab_quiz:
                     record_user_attempt(
                         user_key=st.session_state.user_key,
                         display_name=st.session_state.user_name,
-                        dob_str=st.session_state.user_dob,
                         branch=st.session_state.branch,
                         q=q,
                         selected=choice,
@@ -602,6 +776,36 @@ with tab_review:
             filtered = [item for item in user_history if not item.get("is_correct")]
         elif filter_mode == "Correct Only":
             filtered = [item for item in user_history if item.get("is_correct")]
+
+        safe_name = "_".join(st.session_state.user_name.lower().split()) or "candidate"
+        safe_branch = st.session_state.branch.lower().replace(" ", "_")
+        safe_filter = filter_mode.lower().replace(" ", "_")
+        csv_data = build_history_csv(list(reversed(filtered)))
+        pdf_bytes = build_history_pdf_summary(
+            user_name=st.session_state.user_name,
+            branch_label=st.session_state.login_branch_label,
+            active_section=st.session_state.branch,
+            filter_mode=filter_mode,
+            records=filtered,
+        )
+
+        d1, d2 = st.columns(2)
+        with d1:
+            st.download_button(
+                label=f"⬇️ Download CSV ({len(filtered)} record(s))",
+                data=csv_data.encode("utf-8"),
+                file_name=f"mppgcl_history_{safe_name}_{safe_branch}_{safe_filter}.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
+        with d2:
+            st.download_button(
+                label="📄 Download PDF Summary",
+                data=pdf_bytes,
+                file_name=f"mppgcl_summary_{safe_name}_{safe_branch}_{safe_filter}.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+            )
 
         for idx, item in enumerate(reversed(filtered), start=1):
             status = "✅ Correct" if item.get("is_correct") else "❌ Incorrect"
