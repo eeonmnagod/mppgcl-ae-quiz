@@ -67,7 +67,7 @@ QUESTION_BANK = {
         },
         {
             "id": "EE7",
-            "ref": "GATE EE – Power Systems (2026 Concept)",
+            "ref": "GATE EE – Power Systems",
             "level": 3,
             "question": "The operating characteristic of a reactance relay is given by X ≤ X₀. In the impedance (R-X) plane, this characteristic is a:",
             "options": ["Circle passing through the origin", "Straight line parallel to the R-axis", "Straight line parallel to the X-axis", "Circle centered at the origin"],
@@ -244,51 +244,76 @@ QUESTION_BANK = {
 }
 
 LEVEL_LABELS = {1: "Easy", 2: "Medium", 3: "Hard"}
-QUESTIONS_PER_SESSION = 5  # Picks a fresh random set of 5 on every page refresh
+QUESTIONS_PER_SESSION = 5
+
+
+def shuffle_options(options: list[str], previous: list[str] | None = None) -> list[str]:
+    """Returns a shuffled copy of options, ensuring a different order on retry when possible."""
+    if len(options) <= 1:
+        return list(options)
+    shuffled = list(options)
+    for _ in range(10):
+        random.shuffle(shuffled)
+        if previous is None or shuffled != previous:
+            break
+    return shuffled
 
 
 def build_new_session(branch: str):
-    """Generates a fresh random question set whenever the page refreshes or restarts."""
+    """Generates a fresh random question set on page load, branch switch, or reset."""
     pool = QUESTION_BANK[branch]
     k = min(QUESTIONS_PER_SESSION, len(pool))
     fresh_set = random.sample(pool, k)
     st.session_state.branch = branch
     st.session_state.session_total = k
-    st.session_state.remaining = fresh_set  # Queue of questions not yet answered correctly
+    st.session_state.remaining = fresh_set
     st.session_state.mastered = []
+    st.session_state.wrong_counts = {}  # Tracks how many times each question ID was missed
+    st.session_state.option_orders = {}  # Stores latest shuffled option order per question ID
     st.session_state.attempts = 0
     st.session_state.current_q = None
+    st.session_state.current_options = []
     st.session_state.submitted = False
     st.session_state.last_correct = False
     st.session_state.difficulty = 1
     st.session_state.q_counter = 0
-    pick_next_question()
+    pick_next_question(exclude_id=None)
 
 
-def pick_next_question():
+def pick_next_question(exclude_id: str | None = None):
     if not st.session_state.remaining:
         st.session_state.current_q = None
+        st.session_state.current_options = []
         return
 
-    # Prefer a question matching or closest to the current difficulty level
-    target = st.session_state.difficulty
-    candidates = [q for q in st.session_state.remaining if q["level"] == target]
-    if not candidates:
-        candidates = sorted(
-            st.session_state.remaining,
-            key=lambda q: abs(q["level"] - target),
-        )
-        chosen = candidates[0]
-    else:
-        chosen = random.choice(candidates)
+    # Avoid repeating the exact question just missed if another question remains
+    pool = [q for q in st.session_state.remaining if q["id"] != exclude_id]
+    if not pool:
+        pool = list(st.session_state.remaining)
 
+    target = st.session_state.difficulty
+    candidates = [q for q in pool if q["level"] == target]
+    if not candidates:
+        min_diff = min(abs(q["level"] - target) for q in pool)
+        candidates = [q for q in pool if abs(q["level"] - target) == min_diff]
+
+    chosen = random.choice(candidates)
+    prev_order = st.session_state.option_orders.get(chosen["id"])
+
+    # Randomize options every time a previously wrong question returns
+    if st.session_state.wrong_counts.get(chosen["id"], 0) > 0:
+        options = shuffle_options(chosen["options"], previous=prev_order)
+    else:
+        options = prev_order if prev_order is not None else shuffle_options(chosen["options"])
+
+    st.session_state.option_orders[chosen["id"]] = options
     st.session_state.current_q = chosen
+    st.session_state.current_options = options
     st.session_state.submitted = False
     st.session_state.last_correct = False
     st.session_state.q_counter += 1
 
 
-# Initialize once per browser page load (refresh creates a new session -> new random set)
 if "remaining" not in st.session_state:
     build_new_session("Electrical")
 
@@ -308,12 +333,11 @@ if st.sidebar.button("🔄 New Random Set"):
     st.rerun()
 
 st.sidebar.info(
-    "💡 **Mastery Mode:** Wrong answers return to the queue. "
-    "The quiz continues until you answer every question in this set correctly. "
-    "Refresh the page anytime for a brand-new set."
+    "💡 **Adaptive Mastery Mode:** Wrong answers switch to a **new question** immediately "
+    "and return later with **randomized options** until every question in the set is mastered."
 )
 
-# Header & Progress Metrics
+# Header & Metrics
 st.title("⚡ MPPGCL AE Adaptive Quiz")
 st.caption(f"Branch: **{st.session_state.branch}** | Referenced from **GATE Previous Year Patterns**")
 
@@ -328,7 +352,7 @@ col3.metric("Total Attempts", st.session_state.attempts)
 st.progress(mastered_count / total if total > 0 else 0)
 st.divider()
 
-# Main Quiz Flow
+# Quiz Flow
 if not st.session_state.remaining and st.session_state.current_q is None:
     st.success("🎉 Congratulations! You answered every question in this set correctly.")
     st.write(f"**Branch:** {st.session_state.branch} &nbsp;|&nbsp; **Total Attempts:** {st.session_state.attempts}")
@@ -337,16 +361,19 @@ if not st.session_state.remaining and st.session_state.current_q is None:
         st.rerun()
 else:
     q = st.session_state.current_q
+    retry_count = st.session_state.wrong_counts.get(q["id"], 0)
+    retry_badge = f" &nbsp;|&nbsp; **Retry #{retry_count} (Options Shuffled)**" if retry_count > 0 else ""
+
     st.markdown(
         f"**Reference:** `{q['ref']}` &nbsp;|&nbsp; "
         f"**Question Level:** `{LEVEL_LABELS[q['level']]}` &nbsp;|&nbsp; "
-        f"**Left to Master:** `{len(st.session_state.remaining)}`"
+        f"**Left to Master:** `{len(st.session_state.remaining)}`**{retry_badge}**"
     )
     st.subheader(q["question"])
 
     choice = st.radio(
         "Select one option:",
-        q["options"],
+        st.session_state.current_options,
         index=None,
         key=f"q_{st.session_state.q_counter}_{q['id']}",
         disabled=st.session_state.submitted,
@@ -361,16 +388,17 @@ else:
                 st.session_state.attempts += 1
                 if choice == q["answer"]:
                     st.session_state.last_correct = True
-                    # Remove from remaining queue and add to mastered
                     st.session_state.remaining = [
                         item for item in st.session_state.remaining if item["id"] != q["id"]
                     ]
                     st.session_state.mastered.append(q["id"])
-                    # Increase difficulty up to Hard (3)
                     if st.session_state.difficulty < 3:
                         st.session_state.difficulty += 1
                 else:
                     st.session_state.last_correct = False
+                    st.session_state.wrong_counts[q["id"]] = (
+                        st.session_state.wrong_counts.get(q["id"], 0) + 1
+                    )
                 st.rerun()
     else:
         if st.session_state.last_correct:
@@ -379,10 +407,11 @@ else:
                 f"**{LEVEL_LABELS[st.session_state.difficulty]}**."
             )
             st.info(f"**Explanation:** {q['explanation']}")
+            if st.button("Next Question ➡️"):
+                pick_next_question(exclude_id=None)
+                st.rerun()
         else:
-            st.error("❌ Not quite right. This question will stay in your queue until you get it right!")
-            st.warning(f"Correct answer is hidden until mastered — try again when it returns.")
-
-        if st.button("Next Question ➡️"):
-            pick_next_question()
-            st.rerun()
+            st.error("❌ Incorrect. This question will be swapped for a new one and return later with shuffled options.")
+            if st.button("Switch to New Question ➡️"):
+                pick_next_question(exclude_id=q["id"])
+                st.rerun()
