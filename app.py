@@ -12,6 +12,11 @@ st.set_page_config(
 
 HISTORY_FILE = "quiz_history.json"
 
+BRANCH_OPTIONS = {
+    "EE (Electrical)": "Electrical",
+    "ME (Mechanical)": "Mechanical",
+}
+
 # GATE Previous-Year Reference Question Bank
 # Levels: 1 = Easy, 2 = Medium, 3 = Hard
 QUESTION_BANK = {
@@ -301,9 +306,9 @@ def save_all_history(data: dict) -> None:
         pass
 
 
-def make_user_key(name: str, dob_formatted: str) -> str:
+def make_user_key(name: str, dob_formatted: str, branch: str) -> str:
     clean_name = " ".join(name.strip().lower().split())
-    return f"{clean_name}|{dob_formatted.lower()}"
+    return f"{clean_name}|{dob_formatted.lower()}|{branch.lower()}"
 
 
 def record_user_attempt(
@@ -322,6 +327,7 @@ def record_user_attempt(
         {
             "name": display_name.strip(),
             "dob": dob_str,
+            "branch": branch,
             "history": [],
         },
     )
@@ -411,11 +417,16 @@ def pick_next_question(exclude_id: str | None = None) -> None:
 # Login Screen if not logged in
 if "user_key" not in st.session_state:
     st.title("🔐 MPPGCL AE Adaptive Quiz — Login")
-    st.caption("Sign in with your **Name** and **Date of Birth (DD-MMM-YYYY)** to save and review your previous questions.")
+    st.caption("Sign in with your **Name**, **Date of Birth (DD-MMM-YYYY)**, and **Branch (EE / ME)**.")
 
     with st.form("login_form"):
         name_input = st.text_input("Full Name", placeholder="e.g., Pallav Kumar Swarnkar")
         dob_input = st.text_input("Date of Birth (DD-MMM-YYYY)", placeholder="e.g., 10-Nov-1990")
+        branch_choice = st.radio(
+            "Select Engineering Branch",
+            list(BRANCH_OPTIONS.keys()),
+            horizontal=True,
+        )
         submitted_login = st.form_submit_button("Continue to Quiz", type="primary")
 
     if submitted_login:
@@ -426,15 +437,17 @@ if "user_key" not in st.session_state:
             st.warning("Enter a valid Date of Birth in DD-MMM-YYYY format (e.g., 10-Nov-1990).")
         else:
             dob_formatted = format_dob_dd_mmm_yyyy(parsed_dob)
-            key = make_user_key(name_input, dob_formatted)
+            selected_branch = BRANCH_OPTIONS[branch_choice]
+            key = make_user_key(name_input, dob_formatted, selected_branch)
             store = load_all_history()
             existing_count = len(store.get(key, {}).get("history", []))
             st.session_state.user_key = key
             st.session_state.user_name = name_input.strip()
             st.session_state.user_dob = dob_formatted
-            build_new_session("Electrical")
+            st.session_state.login_branch_label = branch_choice
+            build_new_session(selected_branch)
             if existing_count > 0:
-                st.toast(f"Welcome back! Loaded {existing_count} previous attempt(s).")
+                st.toast(f"Welcome back! Loaded {existing_count} previous attempt(s) for {branch_choice}.")
             st.rerun()
 
     st.caption(
@@ -447,6 +460,7 @@ if "user_key" not in st.session_state:
 st.sidebar.header("Candidate Profile")
 st.sidebar.write(f"**Name:** {st.session_state.user_name}")
 st.sidebar.write(f"**DOB:** {st.session_state.user_dob}")
+st.sidebar.write(f"**Branch:** {st.session_state.login_branch_label}")
 
 if st.sidebar.button("🚪 Logout / Switch User"):
     for k in list(st.session_state.keys()):
@@ -455,10 +469,11 @@ if st.sidebar.button("🚪 Logout / Switch User"):
 
 st.sidebar.divider()
 st.sidebar.header("MPPGCL AE Settings")
+section_keys = list(QUESTION_BANK.keys())
 selected_branch = st.sidebar.selectbox(
-    "Select Branch / Section",
-    list(QUESTION_BANK.keys()),
-    index=list(QUESTION_BANK.keys()).index(st.session_state.branch),
+    "Select Syllabus Section",
+    section_keys,
+    index=section_keys.index(st.session_state.branch),
 )
 if selected_branch != st.session_state.branch:
     build_new_session(selected_branch)
@@ -470,8 +485,8 @@ if st.sidebar.button("🔄 New Random Set"):
 
 st.title("⚡ MPPGCL AE Adaptive Quiz")
 st.caption(
-    f"Candidate: **{st.session_state.user_name}** | Branch: **{st.session_state.branch}** | "
-    "Referenced from **GATE Previous Year Patterns**"
+    f"Candidate: **{st.session_state.user_name}** ({st.session_state.login_branch_label}) | "
+    f"Section: **{st.session_state.branch}** | Referenced from **GATE Previous Year Patterns**"
 )
 
 tab_quiz, tab_review = st.tabs(["📝 Adaptive Quiz", "📚 Review Previous Questions"])
@@ -490,7 +505,7 @@ with tab_quiz:
 
     if not st.session_state.remaining and st.session_state.current_q is None:
         st.success("🎉 Congratulations! You answered every question in this set correctly.")
-        st.write(f"**Branch:** {st.session_state.branch} &nbsp;|&nbsp; **Total Attempts:** {st.session_state.attempts}")
+        st.write(f"**Section:** {st.session_state.branch} &nbsp;|&nbsp; **Total Attempts:** {st.session_state.attempts}")
         if st.button("Load a Fresh Question Set", type="primary"):
             build_new_session(st.session_state.branch)
             st.rerun()
@@ -568,7 +583,7 @@ with tab_review:
     user_history = store.get(st.session_state.user_key, {}).get("history", [])
 
     if not user_history:
-        st.info("No previous questions recorded yet for this Name and DOB. Answer a question in the quiz tab to start your log.")
+        st.info("No previous questions recorded yet for this login profile. Answer a question in the quiz tab to start your log.")
     else:
         total_hist = len(user_history)
         correct_hist = sum(1 for item in user_history if item.get("is_correct"))
