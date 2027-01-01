@@ -248,8 +248,38 @@ QUESTION_BANK = {
     ],
 }
 
+MONTH_MAP = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+MONTH_NAMES = {
+    1: "Jan", 2: "Feb", 3: "Mar", 4: "Apr", 5: "May", 6: "Jun",
+    7: "Jul", 8: "Aug", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dec",
+}
+
 LEVEL_LABELS = {1: "Easy", 2: "Medium", 3: "Hard"}
 QUESTIONS_PER_SESSION = 5
+
+
+def parse_dob_dd_mmm_yyyy(dob_text: str) -> date | None:
+    """Parses DD-MMM-YYYY case-insensitively (e.g., 10-Nov-1990 or 10-nov-1990)."""
+    parts = dob_text.strip().split("-")
+    if len(parts) != 3:
+        return None
+    day_str, mon_str, year_str = (p.strip() for p in parts)
+    if not (day_str.isdigit() and year_str.isdigit() and len(year_str) == 4):
+        return None
+    month = MONTH_MAP.get(mon_str.lower())
+    if month is None:
+        return None
+    try:
+        return date(int(year_str), month, int(day_str))
+    except ValueError:
+        return None
+
+
+def format_dob_dd_mmm_yyyy(d: date) -> str:
+    return f"{d.day:02d}-{MONTH_NAMES[d.month]}-{d.year:04d}"
 
 
 def load_all_history() -> dict:
@@ -271,12 +301,21 @@ def save_all_history(data: dict) -> None:
         pass
 
 
-def make_user_key(name: str, dob: date) -> str:
+def make_user_key(name: str, dob_formatted: str) -> str:
     clean_name = " ".join(name.strip().lower().split())
-    return f"{clean_name}|{dob.isoformat()}"
+    return f"{clean_name}|{dob_formatted.lower()}"
 
 
-def record_user_attempt(user_key: str, display_name: str, dob_str: str, branch: str, q: dict, selected: str, is_correct: bool, retry_num: int):
+def record_user_attempt(
+    user_key: str,
+    display_name: str,
+    dob_str: str,
+    branch: str,
+    q: dict,
+    selected: str,
+    is_correct: bool,
+    retry_num: int,
+) -> None:
     store = load_all_history()
     profile = store.setdefault(
         user_key,
@@ -315,7 +354,7 @@ def shuffle_options(options: list[str], previous: list[str] | None = None) -> li
     return shuffled
 
 
-def build_new_session(branch: str):
+def build_new_session(branch: str) -> None:
     pool = QUESTION_BANK[branch]
     k = min(QUESTIONS_PER_SESSION, len(pool))
     fresh_set = random.sample(pool, k)
@@ -336,7 +375,7 @@ def build_new_session(branch: str):
     pick_next_question(exclude_id=None)
 
 
-def pick_next_question(exclude_id: str | None = None):
+def pick_next_question(exclude_id: str | None = None) -> None:
     if not st.session_state.remaining:
         st.session_state.current_q = None
         st.session_state.current_options = []
@@ -372,28 +411,27 @@ def pick_next_question(exclude_id: str | None = None):
 # Login Screen if not logged in
 if "user_key" not in st.session_state:
     st.title("🔐 MPPGCL AE Adaptive Quiz — Login")
-    st.caption("Sign in with your **Name** and **Date of Birth** to save and review your previous questions.")
+    st.caption("Sign in with your **Name** and **Date of Birth (DD-MMM-YYYY)** to save and review your previous questions.")
 
     with st.form("login_form"):
         name_input = st.text_input("Full Name", placeholder="e.g., Pallav Kumar Swarnkar")
-        dob_input = st.date_input(
-            "Date of Birth",
-            value=date(1995, 1, 1),
-            min_value=date(1950, 1, 1),
-            max_value=date.today(),
-        )
+        dob_input = st.text_input("Date of Birth (DD-MMM-YYYY)", placeholder="e.g., 10-Nov-1990")
         submitted_login = st.form_submit_button("Continue to Quiz", type="primary")
 
     if submitted_login:
+        parsed_dob = parse_dob_dd_mmm_yyyy(dob_input)
         if not name_input.strip():
             st.warning("Please enter your Name to continue.")
+        elif parsed_dob is None or parsed_dob > date.today():
+            st.warning("Enter a valid Date of Birth in DD-MMM-YYYY format (e.g., 10-Nov-1990).")
         else:
-            key = make_user_key(name_input, dob_input)
+            dob_formatted = format_dob_dd_mmm_yyyy(parsed_dob)
+            key = make_user_key(name_input, dob_formatted)
             store = load_all_history()
             existing_count = len(store.get(key, {}).get("history", []))
             st.session_state.user_key = key
             st.session_state.user_name = name_input.strip()
-            st.session_state.user_dob = dob_input.isoformat()
+            st.session_state.user_dob = dob_formatted
             build_new_session("Electrical")
             if existing_count > 0:
                 st.toast(f"Welcome back! Loaded {existing_count} previous attempt(s).")
