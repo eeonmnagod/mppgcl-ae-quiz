@@ -501,7 +501,7 @@ def build_history_pdf_summary(
             entry["misses"] += 1
 
     lines: list[str] = []
-    lines.extend(_wrap_lines("MPPGCL AE & GMAT - QUIZ PROGRESS & ANALYSIS REPORT"))
+    lines.extend(_wrap_lines("ENGINEERING & GMAT - QUIZ PROGRESS & ANALYSIS REPORT"))
     lines.extend(_wrap_lines(f"Candidate: {user_name} | Registered Track: {branch_label}"))
     lines.extend(_wrap_lines(f"Current Section: {active_section} | Filter: {filter_mode}"))
     lines.extend(_wrap_lines(f"Generated On: {datetime.now().strftime('%d-%b-%Y %H:%M:%S')}"))
